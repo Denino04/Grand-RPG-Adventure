@@ -44,7 +44,261 @@ const BETTY_DIALOGUE = {
         "Please be careful out there. Some of these creatures are terribly dangerous.",
         "Every little bit of information helps complete the picture. Thank you again!",
         "I saw a... a very large rabbit earlier. I hope it wasn't one of the rabid ones."
-    ]
+    ],
+    mastery_handins: {
+        // Wilderness — Tier 1
+        'goblin': {
+            intro: [
+                "O-oh! You brought back a complete Goblin dossier?! Let me look—goodness, you even mapped out the difference between Hobgoblin war-whistles and dinner calls!",
+                "Most adventurers just dump a sack of ears on my desk and run off, which is... well, very sticky. Your notes on their tunnel acoustics are going straight into the Eight Towers quarterly!"
+            ],
+            giftNote: "H-here! Take my Notched Ear-Tally Ledger—I indexed every ambush tell you recorded so you’ll never be caught off guard by one again!"
+        },
+        'rabid_rabbit': {
+            intro: [
+                "Y-you actually finished the entire study on Rabid Rabbits?! Oh thank goodness—I still cross to the far side of the street whenever I see anything with long ears!",
+                "Wait... you documented the adrenal surge of a ‘Worldeating’ specimen up close?! My hands are shaking just reading your margin sketches!"
+            ],
+            giftNote: "I wrapped this Lucky Bite-Scarred Foot in copper wire for you. Keep it close—if anything hops toward you with red eyes, you’ll drop it in a heartbeat!"
+        },
+        'slime': {
+            intro: [
+                "Oh! Oh, this Slime monograph is magnificent! Look at the refractive index you sketched for the Chromatic and Golden variants!",
+                "U-uhm, please don’t tell the Eight Towers, but I once tasted a tiny drop of a non-acidic forest slime for science... it was weirdly citrusy! Ahem—anyway!"
+            ],
+            giftNote: "Here is a Crystallized Gel Sample from my best specimen jar. Studying its refraction will help you shatter any ooze you meet!"
+        },
+        'skeleton': {
+            intro: [
+                "Brr—skeletons always make my teeth chatter, but your diagrams of their spinal necrotic threads are astonishing!",
+                "You even catalogued how they snap back together at half strength! Kiky from the alchemy guild is going to beg me for a copy of these pages."
+            ],
+            giftNote: "I tuned this Rib-Bone Resonance Fork using your notes. Carry it in your pack—their joints practically rattle apart when you swing near them!"
+        },
+
+        // Wilderness — Tier 2
+        'bandit': {
+            intro: [
+                "W-whoa... you mapped out every bandit gang from the cave scouts all the way up to the Underground Lords?!",
+                "Keep your voice down—the Town Guard tried to confiscate my draft twice because half these aliases belong to ‘respectable’ merchants’ cousins!"
+            ],
+            giftNote: "Here—take the Cocytus Convict List! Every habit, ambush trail, and stash-code is in there. Those highwaymen won’t stand a chance against you!"
+        },
+        'dire_wolf': {
+            intro: [
+                "Oh, you finished the Dire Wolf field study! Your sketches of the Alpha and Fenrir variants are breathtaking—even if they look terrifyingly huge!",
+                "I used to hear them howling outside the town palisade at night and hide under my blankets. Knowing their pack patterns actually makes them feel... almost noble."
+            ],
+            giftNote: "I had the smith wrap this Silver-Bound Fang Pendant for you. Carry it and the pack will hesitate a split second before lunging!"
+        },
+        'giant_rat': {
+            intro: [
+                "Eek! Giant Rats... I had to hold my nose just transcribing the sewer sections, b-but what thorough work!",
+                "It turns out Kiky actually buys those tails for Tier 1 healing potions! I’m never looking too closely at a red vial ever again..."
+            ],
+            giftNote: "Take this Granary Inspector’s Whistle! Even tucked in your pack, its tiny resonance rattles vermin nerves before they can bite!"
+        },
+        'armored_zombie': {
+            intro: [
+                "My goodness, you documented every layer of an Armored Zombie’s corroded plate! Even the necrotic gas discharges under the breastplate!",
+                "It’s a little heartbreaking, isn’t it? They were probably frontier soldiers just trying to hold the line before the freeze hit..."
+            ],
+            giftNote: "I marked the weak plate seams onto this Rusted Gorget Rivet. Keep it on you—your strikes will slide right between their armor gaps!"
+        },
+
+        // Wilderness — Tier 3
+        'orc_berserker': {
+            intro: [
+                "Y-you studied Orc Berserkers right in the middle of their blood-rage?! Captain Org would either applaud you or punch your shoulder off!",
+                "Your timing chart on how their defense completely opens up during Enrage is pure gold—so many rookies panic right when they should be finishing the fight!"
+            ],
+            giftNote: "Take this Cracked War-Tusk Token! Seeing it lets you read an Orc’s rage rhythm a full beat before their axe drops!"
+        },
+        'cave_spider': {
+            intro: [
+                "O-oh no, spiders... I had to read half of this through my fingers, b-but your dissection of their Range 3 venom-spitting sacs is brilliant!",
+                "I stayed up all night blending an anti-adhesive silk oil based on your field samples—it actually stops their webbing from sticking to leather!"
+            ],
+            giftNote: "Here—keep this Glass Spinneret Vial in your pack! Just having the scent-dampener on hand gives you the drop on every Cave Spider!"
+        },
+        'cockatrice': {
+            intro: [
+                "A-a Cockatrice dossier! Goodness, how many Anti-Paralytic Needles did you go through writing this?!",
+                "Also, Nathalie confirmed your culinary footnote—she really does use Cockatrice meat in her Restorative Bird Soup! Science and cooking are weirdly close..."
+            ],
+            giftNote: "I ground a pair of quartz lenses into this Smoked-Glass Eyeshade for you. Their petrifying glare won’t faze you nearly as easily now!"
+        },
+        'necromancer': {
+            intro: [
+                "Oh... oh dear. Some of the names in this Necromancer dossier were actually senior students at the Eight Towers before my time...",
+                "Your breakdown of their exact 50% and 10% summoning thresholds is going to save dozens of guild scouts from getting swarmed in the Necropolis!"
+            ],
+            giftNote: "Here—take this Severed Phylactery Link. It hums whenever dark threads gather, helping you cut Necromancers down before they finish chanting!"
+        },
+
+        // Wilderness — Tier 4
+        'one_eyed_troll': {
+            intro: [
+                "Whoa! You finished the entire One-Eyed Troll study! Look at your optical refraction notes on their Ultra Focus glare!",
+                "No wonder heavy knights kept coming back with dented breastplates—they were trying to tank True Damage head-on instead of stepping back one tile!"
+            ],
+            giftNote: "Here is my Tallow-Sealed Eye Sketch—every blind spot mapped to the inch. You’ll run circles around every troll and cyclops in Cocytus!"
+        },
+        'unicorn': {
+            intro: [
+                "Oh! A complete Unicorn compendium! Honestly, I used to dream of seeing one when I was little—until you wrote down how hard they kick!",
+                "Your measurements of their two-tile healing aura radius explain why entire expeditions stalled in the Secret Garden."
+            ],
+            giftNote: "I braided this Woven Silver Mane Braid from strands you collected. Keep it with you—you’ll read their charges and break their radiance cleanly!"
+        },
+        'chimera': {
+            intro: [
+                "G-goodness... you survived enough Chimera encounters to diagram all three circulatory loops?!",
+                "Wait—my mentors at the Eight Towers strictly redacted the chapter on ‘Alchemical Failures’! Are you telling me someone MADE the first ones?!"
+            ],
+            giftNote: "Take this Tri-Seal Alchemical Sketch—I’m keeping a locked copy in my desk too! Every head’s weak angle is marked right there for you!"
+        },
+        'living_armor': {
+            intro: [
+                "Oh! Living Armor! I’ve always wondered how an empty breastplate decides whether to hit your physical or magical guard—your Hybrid-sensing notes solve a decade-old debate!",
+                "Fifty percent natural spell resistance, too... no wonder our Tower mages hate excavating the Tomb of the Dead!"
+            ],
+            giftNote: "Here is a Heraldic Gauntlet Pin tuned to their spectral frequency. Carry it and your strikes will ring right through their hollow guard!"
+        },
+
+        // Wilderness — Tier 5
+        'mountain_goliath': {
+            intro: [
+                "W-wait a second—you finished Tier 5 research on MOUNTAIN GOLIATHS?! You literally measured the tremor frequency of a walking cliff?!",
+                "My quill snapped twice trying to copy your tectonic diagrams! The dwarven smiths are going to treat these notes like sacred scripture!"
+            ],
+            giftNote: "I weighted this Seismic Plumb-Bob with basalt chips from your samples. It shivers right before an Earthshaker lands—keep it close!"
+        },
+        'livyatan': {
+            intro: [
+                "Y-you were SWALLOWED by a Livyatan and STILL took field notes on the interior Vacuum Lining?!",
+                "Are you completely fearless or completely mad?! Actually, don’t answer—this dimensional pressure data is the single greatest paper the Eight Towers will publish this century!"
+            ],
+            giftNote: "Take this Abyssal Barometer Dial! It clicks whenever space thins around a Livyatan so you’ll strike true before those jaws ever open!"
+        },
+        'dragon': {
+            intro: [
+                "I—I can’t believe my eyes... a complete, five-tier anatomical treatise on TRUE DRAGONS!",
+                "My handwriting is shaking so badly—not from fear, from pure academic euphoria! You mapped the exact seam-lines along their ventral scales!"
+            ],
+            giftNote: "Here—take this Charred Scale Rubbing! Every gap in a wyrm’s armor is etched onto that vellum. Go show Archdragon Peak who rules the sky!"
+        },
+        'dullahan': {
+            intro: [
+                "Shhh! Close the door behind you—the Eight Towers strictly forbid cataloging Dullahans, and you just handed me a complete Tier 5 chronicle!",
+                "Their revival probability really halves on every collapse unless Light severs the anchor?! Oh... that’s both terrifying and mathematically gorgeous!"
+            ],
+            giftNote: "Take this Black-Wax Death Warrant. I sealed it in cold soot—carry it at the Gate of Hades and even the Headless Horseman will yield!"
+        },
+
+        // Olympus Mons — Regular Mobs
+        'thunder_cultist': {
+            intro: [
+                "You actually transcribed the Thunder Cult’s litanies from inside Olympus Mons?! Goodness, the parchment still tingles with static!",
+                "I knew they had high spell resistance, but thirty-five percent just from copper-threaded robes? No wonder pure mages struggle on the lower floors!"
+            ],
+            giftNote: "I insulated these beads into a Shattered Storm Rosary for you. Keep it close—you’ll break their chants before the thunder even rolls!"
+        },
+        'lightning_ram': {
+            intro: [
+                "Hehe—Wait, a giant electric sheep that charges like a cavalry knight?! My hair stood straight up just reading your speed measurements!",
+                "Oh! And their wool is what goes into the Lightning Gambeson blueprint! Everything on Olympus Mons really is part of one huge storm ecosystem!"
+            ],
+            giftNote: "Here—take this Grounded Brass Shepherd Bell. Its dull clang ruins their stride so you’ll read every charge coming!"
+        },
+        'flying_harpy': {
+            intro: [
+                "Six tiles of flight per turn?! How did you even keep your notebook from blowing off the mountainside while sketching Flying Harpies?!",
+                "Look at the aerodynamic curve on this feather diagram—no wonder arrows fired from a Golden Harp sing in midair!"
+            ],
+            giftNote: "I weighted this Gale-Plume with a tiny brass clasp for you. It twitches right before a Harpy dives—use it well!"
+        },
+        'copper_golem': {
+            intro: [
+                "Oh! A full schematic of the Olympus Mons Copper Golems! Look—when they trigger Fortify they literally root themselves in place!",
+                "And Void magic deals 1.5x against their Construct chassis while bypassing their thick copper plating... that’s going in bold ink in the master edition!"
+            ],
+            giftNote: "Here is your Stamped Conduit Blueprint—every uninsulated gear joint circled in red. You’ll crack those automatons right open!"
+        },
+        'cloud_giant': {
+            intro: [
+                "You documented Cloud Giants?! Actual, living storm-striders from the upper altitudes of Olympus Mons?!",
+                "Wait—you even captured a tiny swirl of their storm-vapor in a sample tube?! It’s glowing! Look, it’s making tiny little thunder pops!"
+            ],
+            giftNote: "I sealed that swirl into a Bottled Summit Cumulus for you. Whenever a Cloud Giant gathers power, the bottle will warn you first!"
+        },
+        'thunderbird': {
+            intro: [
+                "Oh! Oh, my goodness—the Thunderbird kinetic-charge equations! Ten percent extra bolt damage per tile flown, up to five stacks?!",
+                "That explains why everyone who tried to kite them backwards got vaporized! You have to pin them down instead!"
+            ],
+            giftNote: "I waxed the shaft of this Static-Damped Quill from your samples. Keep it in your pack and you’ll ground their storms before they peak!"
+        },
+        'holy_chimera': {
+            intro: [
+                "A-a Holy Chimera study?! You actually collected uncontaminated samples of parasitic Divine Ichor without dissolving your gloves?!",
+                "Fascinating—the exact same golden fluid that heals mortals when bottled acts as a life-siphon when the beast sprays it in battle!"
+            ],
+            giftNote: "Take this Gilded Ichor Filter! Carry it into Olympus Mons and their radiant bile won’t sustain them against your strikes!"
+        },
+        'thunderbolt_war_machine': {
+            intro: [
+                "Good heavens—these are authentic siege schematics from the Thunderbolt War Machines! Four to nine missiles in a single Wrath of God salvo?!",
+                "The Eight Towers didn’t even know automatons of this scale existed above the clouds! Wait until the artificers see your wreckage-pattern diagrams!"
+            ],
+            giftNote: "Here—take this Decommissioned Firing Key I assembled from your notes. Their armor seams won’t hold up against you now!"
+        },
+
+        // Olympus Mons — Unique Bosses
+        'andromatheus': {
+            intro: [
+                "T-twenty victories over Andromatheus, Shackles of Fire?! I—I have to sit down!",
+                "You proved he’s completely fire-immune, mapped the exact 5x5 Primordial Fire thermal radius, AND documented the myth of his chains! History books only had three lines on him!"
+            ],
+            giftNote: "I quenched this Cooled Promethean Link in glacier water for you. Carry it back up Olympus Mons—+10% Damage, Gold, and Loot whenever you face his flames!"
+        },
+        'adamantis': {
+            intro: [
+                "Twenty defeats of Adamantis, The Obsidian Colossus?! You shattered a five-thousand-HP living caldera twenty times?!",
+                "Your discovery that forcing it to move just ONE tile breaks its Immovable Wall double-defense is pure tactical genius! I underlined it three times!"
+            ],
+            giftNote: "I polished this Obsidian Core Chip along the exact fracture plane you charted. Take it—+10% Damage, Gold, and Loot every time the Colossus rises!"
+        },
+        'hercelaus': {
+            intro: [
+                "Oh! My! Goodness! All EIGHT Labors of Hercelaus, catalogued down to the last elemental shift—including the Light buff-strip and Void Invisibility?!",
+                "Most people don’t survive ONE encounter with a ten-speed Immortal Beast, and you fought it TWENTY times to verify every single labor!"
+            ],
+            giftNote: "I braided this Eight-Labor Knotwork Cord—one colored strand for each trial. Keep it on you for +10% Damage, Gold, and Loot against Hercelaus!"
+        },
+        'aurum_aegis': {
+            intro: [
+                "Wait—you actually broke through Aurum-Aegis’s Chrono-Lock AND fractal invincibility barrier twenty separate times?!",
+                "Your proof that its second fractal wave triggers precisely at 50% HP—and that it heals 10% per turn while shielded—is going to save every endgame climber!"
+            ],
+            giftNote: "I cut this Refracted Fractal Prism from your crystal fragments. Carry it for +10% Damage, Gold, and Loot whenever Aurum-Aegis multiplies!"
+        },
+        'talos': {
+            intro: [
+                "Twenty victories over Talos, Consort Guardian?! You stood under an ORBITAL METEOR DROP and measured the 3x3 blast crater for my notebook?!",
+                "And you verified that Divine Plating specifically penalizes Rare gear and below by 40%! That single footnote is worth a mountain of gold!"
+            ],
+            giftNote: "I had this Engraved Bronze Heel-Pin cast from your measurements. Carry it for +10% Damage, Gold, and Loot every time Talos descends!"
+        },
+        'zeus': {
+            intro: [
+                "...",
+                "I—I dropped my quill. Did you... did you just hand me a TWENTY-KILL, TIER-FIVE RESEARCH DOSSIER on ZEUS, THE ETERNAL STORM?!",
+                "N-nobody at the Eight Towers is ever going to believe me... You didn’t just survive the summit of Olympus Mons—you documented a GOD into mortality!"
+            ],
+            giftNote: "My hands won’t stop shaking... Please, take this Vitrified Storm-Glass Vial—summit sand fused by Zeus’s own lightning. You’ve earned +10% Damage, Gold, and Loot against the Eternal Storm forever. Thank you... for letting me write your chronicle."
+        }
+    }
 };
 
 // =============================================================================

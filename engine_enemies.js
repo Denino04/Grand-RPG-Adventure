@@ -176,17 +176,17 @@ class Enemy extends Entity {
 
         if (target) {
             addToLog(`${this.name} attacks ${target.name}!`);
-            this._performAttack(target);
+            await this._performAttack(target);
 
             if (this.attackParried) return;
 
             if (this.ability === 'double_strike' && Math.random() < 0.33) {
                 addToLog(`${this.name}'s fury lets it attack again!`, 'text-red-500 font-bold');
-                setTimeout(() => {
-                    if (gameState.battleEnded || !target.isAlive() || !this.isAlive()) return;
-                    this._performAttack(target);
+                await new Promise(resolve => setTimeout(resolve, 350));
+                if (!gameState.battleEnded && target.isAlive() && this.isAlive()) {
+                    await this._performAttack(target);
                     if (!gameState.battleEnded) checkBattleStatus(true);
-                }, 500);
+                }
             }
         } else if (moveTarget) {
             await this.moveTowards(moveTarget);
@@ -195,7 +195,7 @@ class Enemy extends Entity {
         }
     }
 
-    _performAttack(target) {
+    async _performAttack(target) {
         this.attackParried = false;
 
         // Jolted static discharge on attack attempt
@@ -350,10 +350,19 @@ class Enemy extends Entity {
 
         // Execute Hit
         calcLog.steps.push({ description: "=== DEFENSE ===", value: "", result: "" });
-        if (Math.abs(this.x - target.x) + Math.abs(this.y - target.y) > 1 && typeof animateProjectile === 'function') {
-            animateProjectile(this, target, finalElement !== 'none' ? finalElement : 'physical');
-        } else if (typeof animateAttackLunge === 'function') {
-            animateAttackLunge(this, target);
+        if (target.x !== this.x) this.facing = target.x > this.x ? 1 : -1;
+        const eDist = Math.abs(this.x - target.x) + Math.abs(this.y - target.y);
+        const eEl = finalElement !== 'none' ? finalElement : 'physical';
+        const eStyle = typeof getEnemyAttackStyle === 'function'
+            ? getEnemyAttackStyle(this, attackOptions.isMagic, eDist)
+            : (attackOptions.isMagic ? 'magic' : (eDist > 1 ? 'projectile' : 'slash'));
+
+        if (eStyle === 'magic' && typeof animateMagicAttack === 'function') {
+            await animateMagicAttack(this, target, { element: eEl });
+        } else if (eStyle === 'projectile' && typeof animateRangedProjectile === 'function') {
+            await animateRangedProjectile(this, target, { element: eEl });
+        } else if (typeof animateMeleeAttack === 'function') {
+            await animateMeleeAttack(this, target, { style: eStyle, element: eEl });
         }
 
         const damageResult = target.takeDamage(totalDamage, damageOptions, this);
@@ -579,6 +588,9 @@ class Enemy extends Entity {
                     type: this.hp <= 0 ? 'death' : (isCritFx ? 'crit' : 'hit'),
                     element: fxEl
                 });
+            }
+            if (this.hp <= 0 && typeof animateEntityDeath === 'function') {
+                animateEntityDeath(this.x, this.y, this.speciesData?.emoji || '👾', fxEl);
             }
             if (typeof createFloatingText === 'function') {
                 createFloatingText(
@@ -1686,6 +1698,7 @@ class Enemy extends Entity {
                     break;
                 }
 
+                if (nextStep.x !== this.x) this.facing = nextStep.x > this.x ? 1 : -1;
                 this.x = nextStep.x;
                 this.y = nextStep.y;
                 stepsTakenThisTurn++;
@@ -1727,7 +1740,7 @@ class Enemy extends Entity {
             const dist = Math.abs(this.x - finalTarget.x) + Math.abs(this.y - finalTarget.y);
             if (dist <= (this.range || 1)) {
                 addToLog(`${this.name} builds up crackling momentum and RAMS into you!`, 'text-yellow-400 font-bold italic');
-                this._performAttack(finalTarget);
+                await this._performAttack(finalTarget);
             }
         }
     }

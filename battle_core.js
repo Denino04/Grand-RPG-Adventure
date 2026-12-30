@@ -57,1569 +57,1657 @@ const STATUS_ICONS = {
 };
 
 // =============================================================================
-// SECTION 2: SKILL REQUIREMENTS, SCALING & VISUAL HELPERS
+// SECTION 2: SKILL REQUIREMENTS, SCALING & COMBAT FORMULAS
 // =============================================================================
 
 /**
- * Returns upgraded `[numDice, sides]` for a weapon after applying mastery passives.
+ * Checks whether `entity` meets the weapon, armor, catalyst, or elemental
+ * requirements to use or benefit from `skillId`.
  */
-function getEffectiveWeaponDice(weapon, actor) {
-    const count = weapon.damage[0];
-    let sides = weapon.damage[1];
-    const prog = typeof DICE_PROGRESSION !== 'undefined' ? DICE_PROGRESSION : [1, 2, 4, 6, 8, 10, 12, 16, 20];
-
-    let steps = 0;
-    if (STR_WEAPONS.includes(weapon.class) && actor.isSkillActive('weapon_mastery_str')) steps += 1;
-    if (weapon.class === 'Longsword' && actor.isSkillActive('quality_whetstone')) steps += 1;
-    if (DEX_WEAPONS.includes(weapon.class) && actor.isSkillActive('weapon_mastery_dex')) steps += 1;
-    if (weapon.class === 'Hammer' && actor.isSkillActive('high_quality_hammer')) steps += 1;
-    if (actor.race === 'Dwarf' && actor.level >= 20 && (sides === 6 || sides === 8)) steps += 1;
-    if (actor.statusEffects?.buff_whetstone?.diceStepUp && sides < 12) steps += 1;
-
-    if (steps > 0) {
-        const idx = prog.indexOf(sides);
-        if (idx !== -1) sides = prog[Math.min(prog.length - 1, idx + steps)];
+function checkSkillRequirements(skillId, entity = player) {
+    if (!entity || typeof SKILL_TREE === 'undefined' || !SKILL_TREE[skillId]) {
+        return { allowed: true, required: '' };
     }
+
+    const skill = SKILL_TREE[skillId];
+    const weapon = entity.equippedWeapon || WEAPONS['fists'];
+    const armor = entity.equippedArmor || ARMOR['travelers_garb'];
+    const shield = entity.equippedShield || SHIELDS['no_shield'];
+
+    const isArmorOrShieldSkill = Boolean(
+        skill.armorReq ||
+        ['shield_bash', 'buckler_toss'].includes(skill.effect?.action) ||
+        ['lockdown', 'mana_steel_aura'].includes(skill.effect?.toggle)
+    );
+
+    if (!isArmorOrShieldSkill) {
+        if ((skill.branch === 'Strength' || skill.branch === 'Might') && !STR_WEAPONS.includes(weapon.class)) {
+            return { allowed: false, required: 'Heavy Weapon (Fist, Longsword, Axe, Hammer, Lance)' };
+        }
+        if ((skill.branch === 'Dexterity' || skill.branch === 'Finesse') && !DEX_WEAPONS.includes(weapon.class)) {
+            return { allowed: false, required: 'Swift Weapon (Dagger, Rapier, Curved Sword, Reaper, Bow)' };
+        }
+    }
+
+    if (skill.weaponReq && weapon.class !== skill.weaponReq) {
+        return { allowed: false, required: `${skill.weaponReq}` };
+    }
+
+    if (skill.armorReq) {
+        const armorKey = armor.key || findKeyByInstance(ARMOR, armor) || 'travelers_garb';
+        const currentType = ARMOR_TYPE_MAP[armorKey] || (armor.metallic ? 'Heavy' : 'Light');
+        if (currentType !== skill.armorReq) {
+            return { allowed: false, required: `${skill.armorReq} Armor` };
+        }
+    }
+
+    if (skill.elementReq && skill.elementReq !== 'none') {
+        const req = skill.elementReq.toLowerCase();
+        const activeElements = [];
+        if (entity.weaponElement) activeElements.push(entity.weaponElement);
+        if (weapon.element) activeElements.push(weapon.element);
+        if (weapon.damageType && weapon.damageType !== 'physical') activeElements.push(weapon.damageType);
+        if (entity.armorElement) activeElements.push(entity.armorElement);
+        if (entity.shieldElement) activeElements.push(entity.shieldElement);
+        if (armor.element) activeElements.push(armor.element);
+        if (shield.element) activeElements.push(shield.element);
+
+        // Allow pure casters who know a spell of the matching element to satisfy elemental branches
+        if (entity.spells) {
+            Object.keys(entity.spells).forEach(sk => {
+                const spEl = SPELLS[sk]?.element;
+                if (spEl && spEl !== 'none' && spEl !== 'healing') activeElements.push(spEl);
+            });
+        }
+
+        const elemList = ['fire', 'water', 'earth', 'wind', 'lightning', 'nature', 'light', 'void'];
+        const hasMatch = req === 'elemental'
+            ? activeElements.some(el => elemList.includes(el) || el === 'all')
+            : (activeElements.includes(req) || activeElements.includes('all'));
+
+        if (!hasMatch) {
+            return { allowed: false, required: `${capitalize(req)} Affinity / Gear / Spell` };
+        }
+    }
+
+    return { allowed: true, required: '' };
+}
+
+/**
+ * Returns the effective `[diceCount, diceSides]` for a weapon after applying
+ * Dwarf Lv20+, Constellation die-step passives, Whetstone, and Elementals Lv20+.
+ */
+function getEffectiveWeaponDice(weapon, entity = player) {
+    if (!weapon || !Array.isArray(weapon.damage)) return [1, 4];
+    const prog = typeof DICE_PROGRESSION !== 'undefined' ? DICE_PROGRESSION : [1, 2, 4, 6, 8, 10, 12, 16, 20];
+    let count = weapon.damage[0];
+    let sides = weapon.damage[1];
+
+    const stepUp = (steps = 1, maxSide = 20) => {
+        let idx = prog.indexOf(sides);
+        if (idx === -1) return;
+        const targetIdx = Math.min(prog.length - 1, idx + steps);
+        const candidate = prog[targetIdx];
+        if (candidate <= maxSide) sides = candidate;
+    };
+
+    if (entity) {
+        if (entity.race === 'Dwarf' && entity.level >= 20 && (sides === 6 || sides === 8)) {
+            stepUp(1, 20);
+        }
+        if (entity.isSkillActive?.('weapon_mastery_str') && STR_WEAPONS.includes(weapon.class)) {
+            stepUp(1, 20);
+        }
+        if (entity.isSkillActive?.('weapon_mastery_dex') && DEX_WEAPONS.includes(weapon.class)) {
+            stepUp(1, 20);
+        }
+        if (entity.isSkillActive?.('quality_whetstone') && weapon.class === 'Longsword') {
+            stepUp(1, 20);
+        }
+        if (entity.isSkillActive?.('high_quality_hammer') && entity.isSkillActive?.('dwarven_battle_arts') && weapon.class === 'Hammer') {
+            stepUp(1, 20);
+        }
+        if (entity.statusEffects?.buff_whetstone?.diceStepUp && sides < 12) {
+            stepUp(1, 12);
+        }
+        if (entity.race === 'Elementals' && entity.level >= 20 && entity.elementalAffinity && entity.weaponElement === entity.elementalAffinity) {
+            count += 1;
+        }
+    }
+
     return [count, sides];
 }
 
-function getSecondaryChance(rarity) {
-    switch ((rarity || 'common').toLowerCase()) {
-        case 'uncommon':  return 0.15;
-        case 'rare':      return 0.20;
-        case 'epic':      return 0.25;
-        case 'legendary': return 0.30;
-        default:          return 0.10;
-    }
-}
-
-function getLifestealPercentage(rarity) {
-    switch ((rarity || 'common').toLowerCase()) {
-        case 'uncommon':  return 0.10;
-        case 'rare':      return 0.15;
-        case 'epic':      return 0.20;
-        case 'legendary': return 0.25;
-        default:          return 0.05;
-    }
-}
-
-function getChainTarget(origin, rangeLimit, excludeEntity) {
-    if (typeof currentEnemies === 'undefined') return null;
-
-    let closest = null;
-    let minDist = Infinity;
-
-    currentEnemies.forEach(e => {
-        if (!e.isAlive() || e === excludeEntity || e === origin) return;
-        const dist = Math.max(Math.abs(origin.x - e.x), Math.abs(origin.y - e.y));
-        if (dist <= rangeLimit && dist < minDist) {
-            minDist = dist;
-            closest = e;
-        }
-    });
-    return closest;
-}
-
 /**
- * Validates whether `entity` meets weapon, armor, shield, and elemental requirements
- * for a given Skill Tree node.
+ * Calculates final MP cost for casting `spellKey` after all discounts and stance multipliers.
  */
-function checkSkillRequirements(skillId, entity = null) {
-    const target = entity || player;
-    if (!target) return { allowed: false, required: "System Error: No Entity" };
-    if (typeof SKILL_TREE === 'undefined') return { allowed: true };
+function calculateEffectiveSpellCost(spellKey) {
+    const spellData = SPELLS[spellKey];
+    const pSpell = player?.spells?.[spellKey];
+    if (!spellData || !pSpell) return 0;
 
-    const skillNode = SKILL_TREE[skillId];
-    if (!skillNode) return { allowed: true };
+    const tierIndex = Math.max(0, (pSpell.tier || 1) - 1);
+    const spell = spellData.tiers[tierIndex] || spellData.tiers[0];
+    let cost = spell.cost || 0;
 
-    const weapon = target.equippedWeapon;
-    const armor = target.equippedArmor;
-    const shield = target.equippedShield;
-    const catalyst = target.equippedCatalyst;
+    // Flat gear discounts
+    const catalyst = player.equippedCatalyst;
+    if (catalyst?.effect?.mana_discount) cost = Math.max(1, cost - catalyst.effect.mana_discount);
+    if (player.equippedArmor?.effect?.mana_discount_flat) cost = Math.max(1, cost - player.equippedArmor.effect.mana_discount_flat);
 
-    const isShieldArt = Boolean(
-        skillNode.effect && (
-            skillNode.effect.action === 'shield_bash' ||
-            skillNode.effect.action === 'buckler_toss' ||
-            skillNode.effect.toggle === 'lockdown'
-        )
-    );
-    const isAegis = Boolean(skillNode.effect && skillNode.effect.toggle === 'mana_steel_aura');
+    // Percentage Mana Control reductions (cumulative up to -30%)
+    let pctDiscount = 0;
+    if (player.isSkillActive('mana_control')) pctDiscount += 0.05;
+    if (player.isSkillActive('higher_mana_control')) pctDiscount += 0.10;
+    if (player.isSkillActive('innate_manipulation')) pctDiscount += 0.15;
+    if (pctDiscount > 0) cost = Math.max(1, Math.floor(cost * (1 - pctDiscount)));
 
-    // Classify equipped armor
-    let currentArmorType = 'Light';
-    if (armor) {
-        const armorKey = armor.key || findKeyByInstance(ARMOR, armor);
-        if (armorKey && ARMOR_TYPE_MAP[armorKey]) {
-            currentArmorType = ARMOR_TYPE_MAP[armorKey];
-        } else if (armor.metallic || armor.name?.includes('Plate') || armor.name?.includes('Mail')) {
-            currentArmorType = 'Heavy';
-        } else if (armor.name?.includes('Robe') || armor.name?.includes('Hood') || (armor.magicDefense || 0) > (armor.defense || 0) * 1.5) {
-            currentArmorType = 'Magic';
-        }
+    // Stance & Class Multipliers
+    if (spellData.type === 'aoe') {
+        if (player.isSkillActive('siege_protocol')) cost = Math.ceil(cost * 1.10);
+        if (player.skillToggles?.['rain_of_ruin']) cost = Math.ceil(cost * 1.50);
+        if (player.skillToggles?.['singularity']) cost = Math.ceil(cost * 2.00);
+    } else if (spellData.type === 'st') {
+        if (player.skillToggles?.['power_blast']) cost = Math.ceil(cost * 1.50);
+        if (player.skillToggles?.['mana_barrage']) cost = Math.ceil(cost * 1.50);
+        if (player.skillToggles?.['aetheric_lance']) cost += 10;
     }
 
-    // 1. Branch Weapon Family (exempts armor defense passives and shield arts)
-    if (!skillNode.armorReq && !isShieldArt && !isAegis) {
-        if (skillNode.branch === 'Strength') {
-            if (!weapon || !STR_WEAPONS.includes(weapon.class)) {
-                return { allowed: false, required: "Strength Weapon" };
-            }
-        }
-        if (skillNode.branch === 'Dexterity') {
-            if (!weapon || !DEX_WEAPONS.includes(weapon.class)) {
-                return { allowed: false, required: "Dexterity Weapon" };
-            }
-        }
-    }
+    if (spellData.element === 'void' && player.skillToggles?.['oblivions_hunger']) cost = Math.ceil(cost * 1.25);
+    if (player.skillToggles?.['mana_overload']) cost = Math.ceil(cost * 2.00);
+    if (player._classKey === 'magus' && player.activeModeIndex > -1 && spellData.type !== 'support') cost = Math.ceil(cost * 1.30);
+    if (player._classKey === 'warlock' && player.signatureAbilityToggleActive) cost = Math.ceil(cost * 1.25);
+    if (player.statusEffects?.magic_dampen) cost = Math.ceil(cost * 2.00);
 
-    // 2. Specific Weapon Class
-    if (skillNode.weaponReq && !isAegis) {
-        if (!weapon || weapon.class !== skillNode.weaponReq) {
-            return { allowed: false, required: skillNode.weaponReq === 'Hand-to-Hand' ? "Fists/Unarmed" : skillNode.weaponReq };
-        }
-    }
-
-    // 3. Armor Weight
-    if (skillNode.armorReq) {
-        if (isAegis) {
-            if (!armor || armor.name === 'naked') return { allowed: false, required: "Any Armor Equipped" };
-        } else if (currentArmorType !== skillNode.armorReq) {
-            return { allowed: false, required: `${skillNode.armorReq} Armor` };
-        }
-    }
-
-    // 4. Greatshield Check (Immovable Object)
-    if (skillNode.effect?.toggle === 'lockdown') {
-        const isGreatshield = Boolean(shield && (
-            shield.name?.includes('Greatshield') ||
-            shield.name?.includes('Slabshield') ||
-            shield.name?.includes('Wall') ||
-            (shield.blockChance && shield.blockChance >= 0.20)
-        ));
-        if (!isGreatshield) return { allowed: false, required: "Greatshield" };
-    }
-
-    // 5. Elemental Gear Requirement
-    if (skillNode.elementReq && skillNode.elementReq !== 'none' && skillNode.elementReq !== 'elemental') {
-        const req = skillNode.elementReq;
-        const gearElements = [];
-        if (target.weaponElement) gearElements.push(target.weaponElement);
-        if (weapon && (weapon.damageType === 'elemental' || weapon.damageType === req)) {
-            gearElements.push(weapon.element || weapon.damageType);
-        }
-        if (armor && target.armorElement) gearElements.push(target.armorElement);
-        if (shield && target.shieldElement) gearElements.push(target.shieldElement);
-        if (catalyst?.element) gearElements.push(catalyst.element);
-
-        if (!gearElements.some(el => el === req || el === 'all')) {
-            return { allowed: false, required: `${capitalize(req)} Element Gear` };
-        }
-    }
-
-    return { allowed: true };
+    return Math.max(1, Math.floor(cost));
 }
 
-function isSkillActive(skillId) {
-    if (!player || !player.isSkillActive(skillId)) return false;
-    const node = SKILL_TREE[skillId];
-    if (node?.type === 'toggle' && !player.skillToggles[node.effect.toggle]) return false;
-    return checkSkillRequirements(skillId).allowed;
-}
+function applyElementalMastery(damage, element, calcLog = null) {
+    if (!element || element === 'none' || element === 'physical') return damage;
+    let mult = 1.0;
+    if (['fire', 'water', 'earth', 'wind'].includes(element) && player.isSkillActive('classical_understanding')) mult += 0.10;
+    if (['lightning', 'nature'].includes(element) && player.isSkillActive('natural_study')) mult += 0.10;
+    if (['light', 'void'].includes(element) && player.isSkillActive('paradox_research')) mult += 0.10;
 
-function restoreDefaultAffinities() {
-    if (!player?.statusEffects?.void_feedback) return;
-    const mem = player.statusEffects.void_feedback;
-
-    if (player.equippedArmor) player.equippedArmor.element = mem.originalArmorEl;
-    if (player.equippedShield) player.equippedShield.element = mem.originalShieldEl;
-    player.weaponElement = mem.originalWeaponEl !== undefined
-        ? mem.originalWeaponEl
-        : (player.equippedWeapon?.element || 'none');
-
-    delete player.statusEffects.void_feedback;
-    updateStatsView();
-    addToLog("Void Feedback dissipated. Affinities restored.", "text-blue-300");
-}
-
-// Note: createFloatingText() is provided globally by the Combat VFX Engine in ui_helpers.js
-
-function generateDynamicBattleLayout(isBoss = false) {
-    const min = 5;
-    const max = isBoss ? 10 : 8;
-    let width, height;
-
-    if (Math.random() < 0.60) {
-        width = height = Math.floor(Math.random() * (max - min + 1)) + min;
-    } else {
-        width = Math.floor(Math.random() * (max - min + 1)) + min;
-        height = Math.floor(Math.random() * (max - min + 1)) + min;
-    }
-
-    return { width, height, layout: new Array(width * height).fill(1) };
-}
-
-function isCellBlocked(x, y, ignoreEntities = false, isFlying = false) {
-    if (x < 0 || x >= gameState.gridWidth || y < 0 || y >= gameState.gridHeight) return true;
-
-    const isPhasing = Boolean(player?.skillToggles?.['nihility_form']);
-    const obj = gameState.gridObjects.find(o => o.x === x && o.y === y);
-    if (obj && (obj.type === 'terrain' || obj.type === 'obstacle' || obj.type === 'totem')) {
-        if (!isFlying && !isPhasing) return true;
-    }
-
-    // Always enforce entity occupancy when ignoreEntities is false so flying/phasing units cannot stack on top of other units
-    if (!ignoreEntities) {
-        if (currentEnemies.some(e => e.x === x && e.y === y && e.isAlive())) return true;
-        if (player.npcAlly && player.npcAlly.hp > 0 && !player.npcAlly.isFled && player.npcAlly.x === x && player.npcAlly.y === y) return true;
-        if (player.x === x && player.y === y) return true;
-        if (gameState.activeDrone?.isAlive() && gameState.activeDrone.x === x && gameState.activeDrone.y === y) return true;
-        if (gameState.npcActiveDrone?.isAlive() && gameState.npcActiveDrone.x === x && gameState.npcActiveDrone.y === y) return true;
-    }
-
-    return false;
-}
-
-function getLineTargets(source, target, range) {
-    const targets = [];
-    const dx = Math.sign(target.x - source.x);
-    const dy = Math.sign(target.y - source.y);
-    if (dx !== 0 && dy !== 0 && Math.abs(target.x - source.x) !== Math.abs(target.y - source.y)) return [];
-
-    let cx = source.x;
-    let cy = source.y;
-    for (let i = 0; i < range; i++) {
-        cx += dx;
-        cy += dy;
-        if (cx < 0 || cx >= gameState.gridWidth || cy < 0 || cy >= gameState.gridHeight) break;
-        const enemy = currentEnemies.find(e => e.x === cx && e.y === cy && e.isAlive());
-        if (enemy) targets.push(enemy);
-    }
-    return targets;
-}
-
-// =============================================================================
-// SECTION 3: ELEMENTAL SYNERGIES, HAZARDS, KNOCKBACK & AURAS
-// =============================================================================
-
-function applyPrismaticConvergence(damage, element, calcLog) {
-    if (!player || !player.hasSkill('elemental_ignition')) return damage;
-    if (!gameState.usedElements) gameState.usedElements = [];
-
-    const checkEl = element ? element.toLowerCase() : 'none';
-    const valid = ['fire', 'water', 'earth', 'wind', 'lightning', 'nature', 'light', 'void', 'ice'];
-    if (!valid.includes(checkEl) || gameState.usedElements.includes(checkEl)) return damage;
-
-    const newDamage = Math.floor(damage * 1.10);
-    gameState.usedElements.push(checkEl);
-    if (calcLog?.steps) calcLog.steps.push({ description: "Prismatic Convergence", value: `x1.10 (First ${checkEl})`, result: newDamage });
-    addToLog(`Prismatic Convergence ignites! (${checkEl})`, "text-yellow-300 font-bold");
-    return newDamage;
-}
-
-function applyElementalMastery(damage, element, calcLog) {
-    if (!player) return damage;
-    const el = element ? element.toLowerCase() : 'physical';
-
-    let skillName = '';
-    if (player.isSkillActive('classical_understanding') && ['fire', 'water', 'earth', 'wind'].includes(el)) skillName = 'Primal Elements';
-    else if (player.isSkillActive('natural_study') && ['lightning', 'nature'].includes(el)) skillName = 'Storm and Root';
-    else if (player.isSkillActive('paradox_research') && ['light', 'void'].includes(el)) skillName = 'Cosmic Duality';
-
-    if (skillName) {
-        damage = Math.floor(damage * 1.10);
-        if (calcLog?.steps) calcLog.steps.push({ description: skillName, value: "x1.10", result: damage });
+    if (mult > 1.0) {
+        damage = Math.floor(damage * mult);
+        if (calcLog?.steps) calcLog.steps.push({ description: 'Elemental Mastery', value: `x${mult.toFixed(2)}`, result: damage });
     }
     return damage;
 }
 
 function applyVoltaicMomentum(damage, element, calcLog = null) {
-    if (element !== 'lightning' || !player.staticCharge || player.staticCharge <= 0) return damage;
-    if (!player.isSkillActive('voltaic_momentum')) return damage;
-
-    const stacks = player.staticCharge;
-    const mult = 1 + (stacks * 0.10);
-    const finalDmg = Math.floor(damage * mult);
-
-    addToLog(`Voltaic Momentum discharges! (x${mult.toFixed(1)})`, "text-yellow-300 font-bold");
-    if (calcLog?.steps) calcLog.steps.push({ description: "Voltaic Momentum", value: `x${mult.toFixed(1)} (${stacks} stacks)`, result: finalDmg });
-    player.staticCharge = 0;
-    return finalDmg;
-}
-
-function triggerSudsyBurst(x, y, source) {
-    if (!player.isSkillActive('saponification_cascade')) return;
-
-    addToLog("The Hydrostatic Minefield detonates in a cascade of foam!", "text-cyan-300 font-bold");
-    const offsets = [{ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }];
-    const weapon = player.equippedWeapon;
-    const roll = rollDice(weapon.damage[0], weapon.damage[1], 'Bubble Burst');
-    const totalDmg = Math.floor((roll.total + player.physicalDamageBonus) * 0.5);
-
-    offsets.forEach(off => {
-        const tx = x + off.x;
-        const ty = y + off.y;
-        if (tx < 0 || tx >= gameState.gridWidth || ty < 0 || ty >= gameState.gridHeight) return;
-
-        const existing = gameState.gridObjects.find(o => o.x === tx && o.y === ty);
-        if (!existing || (existing.type !== 'obstacle' && existing.type !== 'terrain')) {
-            if (existing) gameState.gridObjects.splice(gameState.gridObjects.indexOf(existing), 1);
-            gameState.gridObjects.push({
-                type: 'hazard', subtype: 'slippery_ground', x: tx, y: ty, emoji: '💧',
-                name: 'Slippery Ground', duration: 4, source
-            });
-        }
-
-        const enemy = currentEnemies.find(e => e.x === tx && e.y === ty && e.isAlive());
-        if (enemy) {
-            const calcLog = { source: "Bubble Burst", targetName: enemy.name, baseDamage: roll.total, steps: [] };
-            const res = enemy.takeDamage(totalDmg, { element: 'water' }, source);
-            if (res.defenseSteps) calcLog.steps = calcLog.steps.concat(res.defenseSteps);
-            calcLog.finalDamage = res.damageDealt;
-            logDamageCalculation(calcLog);
-
-            applyStatusEffect(enemy, 'saponified', { duration: 4, multiplier: 0.75, move: -1 }, "Bubble Burst");
-            applyStatusEffect(enemy, 'tripped', { duration: 2 }, "Slippery Ground");
-            applyStatusEffect(enemy, 'rooted', { duration: 1 }, "Slippery Ground");
-        }
-    });
-    renderBattleGrid();
-}
-
-function trySpawnDivineSeal() {
-    if (!player.isSkillActive('seal_of_divine_architect')) return;
-    const idx = gameState.gridObjects.findIndex(o => o.x === player.x && o.y === player.y && o.subtype === 'god_seal');
-    if (idx > -1) gameState.gridObjects.splice(idx, 1);
-
-    gameState.gridObjects.push({
-        type: 'hazard', subtype: 'god_seal', x: player.x, y: player.y,
-        emoji: '💠', name: 'Divine Seal', duration: 4
-    });
-    addToLog("A Divine Seal is etched into the ground beneath you.", "text-cyan-200");
-}
-
-function spawnJaggedEarth(x, y) {
-    if (x < 0 || x >= gameState.gridWidth || y < 0 || y >= gameState.gridHeight) return;
-    const idx = gameState.gridObjects.findIndex(o => o.x === x && o.y === y);
-    if (idx > -1) {
-        if (gameState.gridObjects[idx].type === 'obstacle' || gameState.gridObjects[idx].type === 'terrain') return;
-        gameState.gridObjects.splice(idx, 1);
+    if (element === 'lightning' && player.staticCharge > 0) {
+        const bonus = player.staticCharge * 0.10;
+        damage = Math.floor(damage * (1 + bonus));
+        if (calcLog?.steps) calcLog.steps.push({ description: `Voltaic Momentum (x${player.staticCharge})`, value: `+${Math.round(bonus * 100)}%`, result: damage });
+        addToLog(`⚡ Static Charge discharges (+${Math.round(bonus * 100)}% Lightning Dmg)!`, 'text-yellow-300 text-xs');
+        player.staticCharge = 0;
     }
-    gameState.gridObjects.push({
-        type: 'hazard', subtype: 'jagged_earth', x, y,
-        emoji: '⛰️', name: 'Jagged Earth', duration: 4, moveCost: 3
-    });
+    return damage;
 }
 
-function spawnJaggedEarthPattern(center, patternType) {
-    if (!player.isSkillActive('geodesic_fracture')) return;
-    const tiles = [];
+function applyPrismaticConvergence(damage, element, calcLog = null) {
+    if (!element || ['none', 'physical', 'healing'].includes(element)) return damage;
+    if (!player.isSkillActive('elemental_ignition')) return damage;
 
-    if (patternType === 'single') {
-        tiles.push({ x: center.x, y: center.y });
-    } else if (patternType === '3x3' || patternType === 'ring') {
-        for (let dx = -1; dx <= 1; dx++) {
-            for (let dy = -1; dy <= 1; dy++) {
-                if (patternType === 'ring' && dx === 0 && dy === 0) continue;
-                tiles.push({ x: center.x + dx, y: center.y + dy });
-            }
-        }
+    player.encounterFlags = player.encounterFlags || {};
+    player.encounterFlags.usedElements = player.encounterFlags.usedElements || {};
+    if (!player.encounterFlags.usedElements[element]) {
+        player.encounterFlags.usedElements[element] = true;
+        damage = Math.floor(damage * 1.10);
+        if (calcLog?.steps) calcLog.steps.push({ description: 'Prismatic Convergence', value: 'x1.10', result: damage });
     }
-    tiles.forEach(t => spawnJaggedEarth(t.x, t.y));
+    return damage;
 }
 
-function spawnThornyVine(x, y, duration = 2) {
-    if (x < 0 || x >= gameState.gridWidth || y < 0 || y >= gameState.gridHeight) return;
-    const existing = gameState.gridObjects.find(o => o.x === x && o.y === y);
-    if (existing) {
-        if (existing.subtype === 'thorny_vine') existing.duration = duration;
-        return;
+function getSecondaryChance(rarity) {
+    const map = { Broken: 0.10, Common: 0.10, Uncommon: 0.15, Rare: 0.20, Epic: 0.25, Legendary: 0.30 };
+    return map[rarity] || 0.10;
+}
+
+function getLifestealPercentage(rarity) {
+    const map = { Broken: 0.05, Common: 0.05, Uncommon: 0.10, Rare: 0.15, Epic: 0.20, Legendary: 0.25 };
+    return map[rarity] || 0.05;
+}
+
+function getChainTarget(originEntity, maxRange = 3, excludeEntity = null) {
+    if (!originEntity) return null;
+    const candidates = currentEnemies.filter(e =>
+        e && e.isAlive() && e !== excludeEntity && e !== originEntity &&
+        (Math.abs(e.x - originEntity.x) + Math.abs(e.y - originEntity.y)) <= maxRange
+    );
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) =>
+        (Math.abs(a.x - originEntity.x) + Math.abs(a.y - originEntity.y)) -
+        (Math.abs(b.x - originEntity.x) + Math.abs(b.y - originEntity.y))
+    );
+    return candidates[0];
+}
+
+// =============================================================================
+// SECTION 3: GRID COLLISION, KNOCKBACK, HAZARDS, PORTALS & AURAS
+// =============================================================================
+
+/**
+ * Checks whether tile `(x, y)` is blocked for landing or spawning.
+ * Entity collision is ALWAYS enforced when `ignoreEntities === false` so flying
+ * or phasing units can never stack on top of another unit.
+ */
+function isCellBlocked(x, y, ignoreEntities = false, isFlying = false) {
+    if (x < 0 || x >= gameState.gridWidth || y < 0 || y >= gameState.gridHeight) return true;
+    if (!gameState.gridLayout || gameState.gridLayout[y * gameState.gridWidth + x] !== 1) return true;
+
+    if (!ignoreEntities) {
+        if (player && player.x === x && player.y === y) return true;
+        if (player?.npcAlly && player.npcAlly.hp > 0 && !player.npcAlly.isFled && player.npcAlly.x === x && player.npcAlly.y === y) return true;
+        if (gameState.activeDrone?.isAlive() && gameState.activeDrone.x === x && gameState.activeDrone.y === y) return true;
+        if (gameState.npcActiveDrone?.isAlive() && gameState.npcActiveDrone.x === x && gameState.npcActiveDrone.y === y) return true;
+        if (currentEnemies.some(e => e && e.isAlive() && e.x === x && e.y === y)) return true;
     }
-    if (player.npcAlly && player.npcAlly.x === x && player.npcAlly.y === y) return;
 
-    gameState.gridObjects.push({
-        type: 'hazard', subtype: 'thorny_vine', x, y,
-        emoji: '🌿', name: 'Thorny Vine', duration, moveCost: 2, source: player
-    });
-}
-
-function updateTotemAuras(entity) {
-    if (!entity || !entity.isAlive()) return;
-    const totems = gameState.gridObjects.filter(o => o.type === 'totem' && o.subtype === 'lithic_sovereign');
-    const inRange = totems.some(t => (Math.abs(entity.x - t.x) + Math.abs(entity.y - t.y)) <= t.radius);
-
-    if (inRange) {
-        entity.statusEffects.buff_lithic_aura = {
-            name: "Lithic Aura", type: 'buff', duration: 2, icon: '🗿',
-            description: "+25% Atk/Def, +50% CC Resist"
-        };
-        if (entity === player) updateStatsView();
-    } else if (entity.statusEffects.buff_lithic_aura) {
-        delete entity.statusEffects.buff_lithic_aura;
-        if (entity === player) {
-            addToLog("You leave the Lithic Sovereign's protection.", "text-gray-400");
-            updateStatsView();
-        }
+    if (!isFlying) {
+        if (gameState.gridObjects?.some(o => o.x === x && o.y === y && ['obstacle', 'terrain', 'totem'].includes(o.type))) return true;
+        if (gameState.tempObstacles?.some(obs => obs.x === x && obs.y === y)) return true;
     }
+
+    return false;
 }
 
-async function applyKnockback(target, source, distance) {
-    if (!target || !target.isAlive() || !source || distance <= 0) return;
-
+async function applyKnockback(target, source, distance = 1) {
+    if (!target || !source || !target.isAlive?.()) return;
     if (target.speciesData?.status_immunities?.includes('knockback')) {
-        addToLog(`${target.name} cannot be knocked back!`, "text-gray-400 text-xs");
+        addToLog(`${target.name} is immune to knockback!`, 'text-gray-400 text-xs');
         return;
     }
-    if (target === player && player.skillToggles?.['gravimetric_ascension'] && player.skillToggles?.['geomantic_polarity']) {
-        addToLog("Geomantic Polarity anchors you immovably to the earth!", "text-orange-400 font-bold");
+    if (target === player && (
+        player.skillToggles?.['lockdown'] ||
+        (player.skillToggles?.['gravimetric_ascension'] && player.skillToggles?.['geomantic_polarity'])
+    )) {
+        addToLog('You stand immovable against the knockback!', 'text-yellow-300 text-xs');
         return;
     }
 
-    const dx = target.x - source.x;
-    const dy = target.y - source.y;
-    let dirX = 0;
-    let dirY = 0;
+    const dx = Math.sign(target.x - source.x);
+    const dy = Math.sign(target.y - source.y);
+    if (dx === 0 && dy === 0) return;
 
-    if (Math.abs(dx) > Math.abs(dy)) dirX = dx > 0 ? 1 : -1;
-    else if (Math.abs(dy) > 0) dirY = dy > 0 ? 1 : -1;
-    else {
-        const dirs = [{ x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }];
-        const pick = dirs[Math.floor(Math.random() * dirs.length)];
-        dirX = pick.x;
-        dirY = pick.y;
-    }
-
-    let finalX = target.x;
-    let finalY = target.y;
-    let collisionDamage = 0;
-
-    const canFly = target === player
-        ? _isPlayerFlying()
-        : (target.movement?.type === 'flying');
-
+    const isFlying = target === player ? _isPlayerFlying() : (target.movement?.type === 'flying');
     for (let i = 0; i < distance; i++) {
-        const nextX = finalX + dirX;
-        const nextY = finalY + dirY;
+        const nx = target.x + dx;
+        const ny = target.y + dy;
 
-        if (nextX < 0 || nextX >= gameState.gridWidth || nextY < 0 || nextY >= gameState.gridHeight ||
-            !gameState.gridLayout || gameState.gridLayout[nextY * gameState.gridWidth + nextX] !== 1) {
-            addToLog(`${target.name} is knocked against the edge of the arena!`);
-            collisionDamage = rollDice(1, 6, 'Knockback Wall Collision').total;
+        const outOfBounds = nx < 0 || nx >= gameState.gridWidth || ny < 0 || ny >= gameState.gridHeight ||
+            gameState.gridLayout[ny * gameState.gridWidth + nx] !== 1;
+        const hitObstacle = gameState.gridObjects?.some(o => o.x === nx && o.y === ny && ['obstacle', 'totem'].includes(o.type));
+
+        if (outOfBounds || hitObstacle) {
+            const wallDmg = rollDice(1, 6, 'Wall Collision').total;
+            target.takeDamage(wallDmg, { ignore_defense: true, undodgeable: true });
+            addToLog(`${target.name} slams into a barrier for ${wallDmg} damage!`, 'text-orange-400 text-xs');
             break;
         }
 
-        if (!canFly) {
-            const obj = gameState.gridObjects.find(o => o.x === nextX && o.y === nextY);
-            if (obj && (obj.type === 'obstacle' || obj.type === 'terrain')) {
-                addToLog(`${target.name} slams into a ${obj.name || 'barrier'}!`);
-                collisionDamage = rollDice(1, 6, 'Knockback Obstacle Collision').total;
-                break;
-            }
-        }
-
-        const blockedByEntity =
-            (target !== player && player.x === nextX && player.y === nextY) ||
-            (player.npcAlly?.isAlive() && !player.npcAlly.isFled && target !== player.npcAlly && player.npcAlly.x === nextX && player.npcAlly.y === nextY) ||
-            currentEnemies.some(e => e.isAlive() && e !== target && e.x === nextX && e.y === nextY);
-
-        if (blockedByEntity) {
-            addToLog(`${target.name} is knocked into another combatant!`);
-            collisionDamage = rollDice(1, 4, 'Knockback Entity Collision').total;
+        const otherUnit = currentEnemies.find(e => e !== target && e.isAlive() && e.x === nx && e.y === ny) ||
+            (player !== target && player.x === nx && player.y === ny ? player : null);
+        if (otherUnit) {
+            const colDmg = rollDice(1, 4, 'Unit Collision').total;
+            target.takeDamage(colDmg, { ignore_defense: true, undodgeable: true });
+            otherUnit.takeDamage(colDmg, { ignore_defense: true, undodgeable: true });
+            addToLog(`${target.name} collides with ${otherUnit.name} (${colDmg} dmg)!`, 'text-orange-300 text-xs');
             break;
         }
 
-        finalX = nextX;
-        finalY = nextY;
-    }
+        if (isCellBlocked(nx, ny, false, isFlying)) break;
 
-    if (finalX !== target.x || finalY !== target.y) {
-        target.x = finalX;
-        target.y = finalY;
+        target.x = nx;
+        target.y = ny;
         renderBattleGrid();
-        await new Promise(resolve => setTimeout(resolve, 180));
-    }
-
-    if (collisionDamage > 0) {
-        const { damageDealt } = target.takeDamage(collisionDamage, { ignore_defense: true, isMagic: false, attacker: source });
-        addToLog(`The collision deals <span class="font-bold text-red-400">${damageDealt}</span> damage to ${target.name}!`);
-        if (target === player && !player.isAlive()) checkPlayerDeath();
-        else if (target !== player && !target.isAlive() && !gameState.battleEnded) checkBattleStatus(true);
+        await new Promise(r => setTimeout(r, 110));
     }
 }
 
 async function triggerSlipstreamKnockback(originX, originY) {
-    const neighbors = [
-        { x: 0, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 0 }, { x: 1, y: 1 },
-        { x: 0, y: 1 }, { x: -1, y: 1 }, { x: -1, y: 0 }, { x: -1, y: -1 }
-    ];
-    let hit = false;
-    for (const off of neighbors) {
-        const enemy = currentEnemies.find(e => e.x === originX + off.x && e.y === originY + off.y && e.isAlive());
-        if (enemy) {
-            await applyKnockback(enemy, { x: originX, y: originY }, 1);
-            hit = true;
+    const adj = currentEnemies.filter(e =>
+        e.isAlive() && Math.abs(e.x - originX) <= 1 && Math.abs(e.y - originY) <= 1 && !(e.x === originX && e.y === originY)
+    );
+    for (const enemy of adj) {
+        await applyKnockback(enemy, { x: originX, y: originY }, 1);
+    }
+}
+
+function spawnJaggedEarthPattern(center, pattern = 'single') {
+    if (!center || !player.isSkillActive('geodesic_fracture')) return;
+    const coords = [];
+    if (pattern === 'single') {
+        coords.push({ x: center.x, y: center.y });
+    } else if (pattern === 'ring' || pattern === '3x3') {
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (pattern === 'ring' && dx === 0 && dy === 0) continue;
+                coords.push({ x: center.x + dx, y: center.y + dy });
+            }
         }
     }
-    if (hit) addToLog("Slipstream blast repels nearby enemies!", "text-cyan-300 text-xs");
+
+    coords.forEach(pt => {
+        if (pt.x < 0 || pt.x >= gameState.gridWidth || pt.y < 0 || pt.y >= gameState.gridHeight) return;
+        if (gameState.gridLayout[pt.y * gameState.gridWidth + pt.x] !== 1) return;
+        if (gameState.gridObjects.some(o => o.x === pt.x && o.y === pt.y && ['obstacle', 'terrain', 'totem'].includes(o.type))) return;
+        const existing = gameState.gridObjects.findIndex(o => o.x === pt.x && o.y === pt.y && o.subtype === 'jagged_earth');
+        if (existing > -1) gameState.gridObjects[existing].duration = 3;
+        else gameState.gridObjects.push({ type: 'hazard', subtype: 'jagged_earth', x: pt.x, y: pt.y, emoji: '🪨', name: 'Jagged Earth', duration: 3 });
+    });
+}
+
+function spawnThornyVine(x, y, duration = 2) {
+    if (x < 0 || x >= gameState.gridWidth || y < 0 || y >= gameState.gridHeight) return;
+    if (gameState.gridLayout[y * gameState.gridWidth + x] !== 1) return;
+    if (gameState.gridObjects.some(o => o.x === x && o.y === y && ['obstacle', 'terrain', 'totem'].includes(o.type))) return;
+    const existing = gameState.gridObjects.find(o => o.x === x && o.y === y && o.subtype === 'thorny_vine');
+    if (existing) existing.duration = Math.max(existing.duration, duration);
+    else gameState.gridObjects.push({ type: 'trap', subtype: 'thorny_vine', x, y, emoji: '🌿', name: 'Thorny Vines', duration });
+}
+
+function triggerSudsyBurst(x, y, source = player) {
+    if (!player.isSkillActive('saponification_cascade')) return;
+    const cross = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+    const weapon = player.equippedWeapon || WEAPONS['fists'];
+    const baseDmg = Math.max(1, Math.floor((rollDice(...weapon.damage, 'Bubble Burst').total + player.physicalDamageBonus) * 0.50));
+    addToLog('Explosive Bubble Bomb bursts in a foamy cross!', 'text-cyan-300 font-bold');
+
+    cross.forEach(o => {
+        const tx = x + o.x;
+        const ty = y + o.y;
+        if (tx < 0 || tx >= gameState.gridWidth || ty < 0 || ty >= gameState.gridHeight) return;
+        const enemy = currentEnemies.find(e => e.isAlive() && e.x === tx && e.y === ty);
+        if (enemy) {
+            enemy.takeDamage(baseDmg, { element: 'water', isMagic: true }, source);
+            applyStatusEffect(enemy, 'saponified', { duration: 3 }, 'Bubble Bomb');
+        }
+        if (!gameState.gridObjects.some(obj => obj.x === tx && obj.y === ty && ['obstacle', 'terrain', 'totem'].includes(obj.type))) {
+            gameState.gridObjects.push({ type: 'hazard', subtype: 'slippery_ground', x: tx, y: ty, emoji: '🫧', name: 'Slippery Ground', duration: 3 });
+        }
+    });
+}
+
+function trySpawnDivineSeal() {
+    if (!player.isSkillActive('seal_of_divine_architect')) return;
+    const existing = gameState.gridObjects.findIndex(o => o.x === player.x && o.y === player.y && o.subtype === 'god_seal');
+    if (existing > -1) gameState.gridObjects[existing].duration = 3;
+    else gameState.gridObjects.push({ type: 'hazard', subtype: 'god_seal', x: player.x, y: player.y, emoji: '✡️', name: 'Divine Seal', duration: 3 });
+}
+
+function updateTotemAuras(entity) {
+    if (!entity) return;
+    const nearTotem = gameState.gridObjects?.some(o =>
+        o.type === 'totem' && o.subtype === 'lithic_sovereign' &&
+        (Math.abs(entity.x - o.x) + Math.abs(entity.y - o.y)) <= (o.radius || 2)
+    );
+    if (nearTotem) {
+        entity.statusEffects.buff_lithic_aura = { name: 'Lithic Aura', type: 'buff', duration: Infinity, icon: '🗿' };
+    } else {
+        delete entity.statusEffects.buff_lithic_aura;
+    }
 }
 
 function checkPortalEntry(entity) {
-    const portal = gameState.gridObjects.find(
-        o => o.type === 'portal' && o.subtype === 'void_rift' && o.x === entity.x && o.y === entity.y
-    );
-    if (!portal?.destination) return false;
+    if (!entity || !Array.isArray(gameState.gridObjects)) return false;
+    const portal = gameState.gridObjects.find(o => o.type === 'portal' && o.x === entity.x && o.y === entity.y && o.destination);
+    if (!portal) return false;
 
-    const dest = portal.destination;
-    if (!isCellBlocked(dest.x, dest.y, true, entity.race === 'Pinionfolk')) {
-        addToLog(`${entity.name} steps into the rift and reappears elsewhere!`, "text-purple-300 font-bold");
-        entity.x = dest.x;
-        entity.y = dest.y;
-        playSound('magic_teleport');
-        if (gameState.currentView === 'battle') renderBattleGrid();
-        return true;
+    const { x: dx, y: dy } = portal.destination;
+    if (isCellBlocked(dx, dy, false, false)) return false;
+
+    entity.x = dx;
+    entity.y = dy;
+    addToLog(`${entity.name} warps through the Void Rift!`, 'text-purple-400 font-bold');
+    renderBattleGrid();
+    return true;
+}
+
+async function checkLanceOpportunityAttack(enemy, oldX, oldY, newX, newY) {
+    if (!enemy?.isAlive() || player.equippedWeapon?.class !== 'Lance') return false;
+    if (!player.skillToggles?.['phalanx_formation']) return false;
+
+    const lanceRange = _getPlayerWeaponRange();
+    const oldDist = Math.abs(oldX - player.x) + Math.abs(oldY - player.y);
+    const newDist = Math.abs(newX - player.x) + Math.abs(newY - player.y);
+    const isTurtle = Boolean(player.skillToggles?.['world_turtle_formation']);
+    const triggered = isTurtle ? (newDist <= lanceRange) : (oldDist > lanceRange && newDist <= lanceRange);
+
+    if (!triggered) return false;
+    if (isTurtle) {
+        if (player.mp < 15) {
+            player.skillToggles['world_turtle_formation'] = false;
+            return false;
+        }
+        player.mp -= 15;
+        updateStatsView();
     }
-    addToLog("The rift exit is blocked!", "text-gray-400");
-    return false;
+
+    addToLog(`Iron Bastion opportunity strike against ${enemy.name}!`, 'text-yellow-300 font-bold');
+    player.tempAttackMods = { multiplier: 0.50, description: 'Iron Bastion' };
+    await performPlayerAttack(enemy, { preventFollowUp: true });
+    delete player.tempAttackMods;
+    checkBattleStatus(true);
+    return !enemy.isAlive();
 }
 
 async function processTornadoActions() {
-    const tornados = gameState.gridObjects.filter(o => o.subtype === 'tornado');
-    if (tornados.length === 0) return;
-
-    const moves = [
-        { x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 },
-        { x: 1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: -1, y: -1 }
-    ];
-
-    for (const tornado of tornados) {
-        const step = moves[Math.floor(Math.random() * moves.length)];
-        const nx = tornado.x + step.x;
-        const ny = tornado.y + step.y;
-        if (nx >= 0 && nx < gameState.gridWidth && ny >= 0 && ny < gameState.gridHeight) {
-            tornado.x = nx;
-            tornado.y = ny;
+    const tornados = (gameState.gridObjects || []).filter(o => o.subtype === 'tornado');
+    for (const t of tornados) {
+        const dirs = shuffleArray([{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]);
+        for (const d of dirs) {
+            const nx = t.x + d.x;
+            const ny = t.y + d.y;
+            if (nx >= 0 && nx < gameState.gridWidth && ny >= 0 && ny < gameState.gridHeight && gameState.gridLayout[ny * gameState.gridWidth + nx] === 1) {
+                t.x = nx;
+                t.y = ny;
+                break;
+            }
         }
-
-        addToLog("The Maelstrom roars across the battlefield!", "text-cyan-300 font-bold");
-        renderBattleGrid();
-        await new Promise(r => setTimeout(r, 250));
-
-        // Vacuum pull (Range 5)
-        const toPull = currentEnemies.filter(e => e.isAlive() && (Math.abs(e.x - tornado.x) + Math.abs(e.y - tornado.y)) <= 5);
-        for (const enemy of toPull) {
-            if (enemy.speciesData?.status_immunities?.includes('pulled')) continue;
-            const dx = Math.sign(tornado.x - enemy.x);
-            const dy = Math.sign(tornado.y - enemy.y);
-            if (!isCellBlocked(enemy.x + dx, enemy.y + dy, false, false)) { enemy.x += dx; enemy.y += dy; }
-            else if (dx !== 0 && !isCellBlocked(enemy.x + dx, enemy.y, false, false)) enemy.x += dx;
-            else if (dy !== 0 && !isCellBlocked(enemy.x, enemy.y + dy, false, false)) enemy.y += dy;
-        }
-        renderBattleGrid();
-
-        // Damage (Radius 2)
-        const diceCount = 2 + (tornado.snapshotAmp || 0);
-        const baseDmg = rollDice(diceCount, 10, "Maelstrom").total;
-        const statBonus = player.magicalDamageBonus;
-        const totalDmg = Math.floor(baseDmg * (1 + statBonus / 20)) + Math.floor(statBonus / 5);
-
-        currentEnemies.forEach(e => {
-            if (e.isAlive() && Math.abs(e.x - tornado.x) <= 2 && Math.abs(e.y - tornado.y) <= 2) {
-                e.takeDamage(totalDmg, { element: 'wind', isMagic: true }, player);
+        const dmg = rollDice(2 + (t.snapshotAmp || 0), 10, 'Maelstrom').total + Math.floor(player.magicalDamageBonus / 2);
+        currentEnemies.filter(e => e.isAlive()).forEach(e => {
+            const dist = Math.abs(e.x - t.x) + Math.abs(e.y - t.y);
+            if (dist <= 2) {
+                e.takeDamage(dmg, { element: 'wind', isMagic: true }, player);
+            } else if (dist <= 5 && !e.speciesData?.status_immunities?.includes('pulled')) {
+                const px = e.x + Math.sign(t.x - e.x);
+                const py = e.y + Math.sign(t.y - e.y);
+                if (!isCellBlocked(px, py, false, false)) { e.x = px; e.y = py; }
             }
         });
-        if (Math.abs(player.x - tornado.x) <= 2 && Math.abs(player.y - tornado.y) <= 2) {
-            const selfDmg = Math.floor(totalDmg / 2);
-            player.takeDamage(selfDmg, { element: 'wind', isMagic: true, attacker: player });
-            addToLog(`You are buffeted by your own storm! (-${selfDmg})`, "text-orange-300");
-        }
-        if (player.npcAlly?.isAlive() && !player.npcAlly.isFled &&
-            Math.abs(player.npcAlly.x - tornado.x) <= 2 && Math.abs(player.npcAlly.y - tornado.y) <= 2) {
-            player.npcAlly.takeDamage(Math.floor(totalDmg / 2), { element: 'wind', isMagic: true, attacker: player });
-        }
     }
-    checkBattleStatus(true);
 }
 
 async function processConduitOfStorm() {
     if (!player.skillToggles?.['conduit_of_storm']) return;
     if (player.mp < 30) {
         player.skillToggles['conduit_of_storm'] = false;
-        addToLog("Conduit of the Storm flickers and dies (Insufficient MP).", "text-gray-400");
-        updateStatsView();
+        addToLog('Conduit of the Storm fades (Low MP).', 'text-yellow-300');
         return;
     }
     player.mp -= 30;
-    isProcessingAction = true;
-
-    const strikes = [{ x: player.x, y: player.y }];
-    const neighbors = [];
-    for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-            if (dx === 0 && dy === 0) continue;
-            const nx = player.x + dx;
-            const ny = player.y + dy;
-            if (nx >= 0 && nx < gameState.gridWidth && ny >= 0 && ny < gameState.gridHeight) {
-                neighbors.push({ x: nx, y: ny });
-            }
-        }
-    }
-    shuffleArray(neighbors);
-    strikes.push(...neighbors.slice(0, 3));
-
-    renderBattleGrid();
-    addToLog("The air crackles with impending doom...", "text-yellow-300 italic");
-
-    const gridContainer = document.getElementById('battle-grid');
-    if (gridContainer) {
-        strikes.forEach(coord => {
-            const cell = gridContainer.children[coord.y * gameState.gridWidth + coord.x];
-            if (!cell) return;
-            cell.style.position = 'relative';
-            const overlay = document.createElement('div');
-            overlay.innerHTML = '⚡';
-            overlay.className = 'absolute inset-0 flex items-center justify-center text-3xl font-bold animate-pulse z-50';
-            overlay.style.textShadow = '0 0 10px yellow';
-            overlay.style.color = '#fef08a';
-            cell.appendChild(overlay);
-        });
-    }
-
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    const extraDice =
-        (player.equippedCatalyst?.effect?.dice_amp || 0) + (player.equippedCatalyst?.effect?.spell_amp || 0) +
-        (player.equippedArmor?.effect?.dice_amp || 0) + (player.equippedArmor?.effect?.spell_amp || 0);
-    const diceCount = 1 + extraDice;
-    const roll = rollDice(diceCount, 8, "Conduit Roll");
-    const magBonus = player.magicalDamageBonus || 0;
-    const currentDmg = Math.floor(roll.total * (1 + magBonus / 20)) + Math.floor(magBonus / 5);
-
-    logDamageCalculation({
-        source: "Conduit of the Storm",
-        targetName: "Area",
-        baseDamage: roll.total,
-        steps: [{ description: `Base (${diceCount}d8) + Int`, value: `${roll.total}`, result: currentDmg }],
-        finalDamage: currentDmg
-    });
-
-    let hitCount = 0;
-    for (const c of strikes) {
-        const target = currentEnemies.find(e => e.x === c.x && e.y === c.y && e.isAlive());
-        if (target) { target.takeDamage(currentDmg, { element: 'lightning', isMagic: true, attacker: player }, player); hitCount++; }
-        if (player.x === c.x && player.y === c.y) player.takeDamage(currentDmg, { element: 'lightning', isMagic: true, attacker: player });
-        if (player.npcAlly?.isAlive() && !player.npcAlly.isFled && player.npcAlly.x === c.x && player.npcAlly.y === c.y) {
-            player.npcAlly.takeDamage(currentDmg, { element: 'lightning', isMagic: true, attacker: player });
-        }
-    }
-
-    addToLog(hitCount > 0 ? `The storm strikes down ${hitCount} enemies!` : "The lightning grounds itself harmlessly.", hitCount > 0 ? "text-yellow-200 font-bold" : "text-gray-500");
     updateStatsView();
-    isProcessingAction = false;
+
+    const amp = (player.equippedCatalyst?.effect?.spell_amp || 0) + (player.equippedArmor?.effect?.spell_amp || 0);
+    const dmg = rollDice(1 + amp, 8, 'Conduit Bolt').total + Math.floor(player.magicalDamageBonus / 2);
+    const adj = currentEnemies.filter(e => e.isAlive() && Math.abs(e.x - player.x) <= 1 && Math.abs(e.y - player.y) <= 1);
+
+    addToLog('⚡ Conduit of the Storm rains lightning around you!', 'text-yellow-300 font-bold');
+    player.takeDamage(dmg, { element: 'lightning', isMagic: true, attacker: player });
+    for (let i = 0; i < 3 && adj.length > 0; i++) {
+        const victim = adj[Math.floor(Math.random() * adj.length)];
+        if (victim.isAlive()) victim.takeDamage(dmg, { element: 'lightning', isMagic: true }, player);
+    }
 }
 
 async function processInsatiableVoidStart() {
-    if (!player.skillToggles?.['insatiable_void']) return;
+    if (!player.skillToggles?.['insatiable_void']) {
+        delete player.statusEffects.buff_insatiable_void;
+        return;
+    }
     if (player.mp < 30) {
         player.skillToggles['insatiable_void'] = false;
-        addToLog("The singularity collapses (Insufficient MP).", "text-gray-400");
-        updateStatsView();
+        delete player.statusEffects.buff_insatiable_void;
+        addToLog('Insatiable Void fades (Low MP).', 'text-purple-400');
         return;
     }
     player.mp -= 30;
-
-    addToLog("The Insatiable Void drags everything closer...", "text-purple-400 font-bold title-glow");
-    const shredVal = player.skillToggles['entropy_edge'] ? 0.10 : 0;
-
-    applyStatusEffect(player, 'buff_insatiable_void', {
-        name: "Insatiable Void", type: 'buff', duration: 2, icon: '⚫',
-        description: shredVal > 0 ? "+30% Lifesteal. +10% Void Shred." : "+30% Lifesteal.",
-        lifesteal: 0.30, voidShred: shredVal
-    }, player.name);
-
-    const targets = currentEnemies
-        .filter(e => e.isAlive() && (Math.abs(e.x - player.x) + Math.abs(e.y - player.y)) <= 2)
-        .sort((a, b) => (Math.abs(a.x - player.x) + Math.abs(a.y - player.y)) - (Math.abs(b.x - player.x) + Math.abs(b.y - player.y)));
-
-    let pulled = false;
-    for (const enemy of targets) {
-        if (enemy.speciesData?.status_immunities?.includes('pulled')) continue;
-        const nextX = enemy.x + Math.sign(player.x - enemy.x);
-        const nextY = enemy.y + Math.sign(player.y - enemy.y);
-        if (!isCellBlocked(nextX, nextY, false, false)) {
-            enemy.x = nextX;
-            enemy.y = nextY;
-            pulled = true;
-        }
-    }
-
-    if (pulled) {
-        renderBattleGrid();
-        await new Promise(r => setTimeout(r, 200));
-    }
-    player.hasAttackedThisTurn = false;
     updateStatsView();
+    player.statusEffects.buff_insatiable_void = {
+        name: 'Insatiable Void', type: 'buff', duration: 2, icon: '⚫',
+        lifesteal: 0.30, voidShred: player.skillToggles?.['entropy_edge'] ? 0.10 : 0
+    };
+
+    currentEnemies.filter(e => e.isAlive()).forEach(e => {
+        const dist = Math.abs(e.x - player.x) + Math.abs(e.y - player.y);
+        if (dist <= 2 && dist > 1 && !e.speciesData?.status_immunities?.includes('pulled')) {
+            const nx = e.x + Math.sign(player.x - e.x);
+            const ny = e.y + Math.sign(player.y - e.y);
+            if (!isCellBlocked(nx, ny, false, false)) { e.x = nx; e.y = ny; }
+        }
+    });
 }
 
 function processInsatiableVoidEnd() {
-    if (!player.skillToggles?.['insatiable_void'] || player.hasAttackedThisTurn) return;
-    const selfDmg = Math.floor(player.maxHp * 0.10);
-    player.takeDamage(selfDmg, { element: 'void', ignore_defense: true, undodgeable: true });
-    addToLog(`The Void hungers... it consumes you! (-${selfDmg} HP)`, "text-red-500 font-bold");
-    createFloatingText(player.x, player.y, `-${selfDmg}`, "text-red-500");
-    updateStatsView();
-    if (player.hp <= 0) checkPlayerDeath();
-}
-
-async function performOpportunityAttack(target, multiplier = 1.0) {
-    if (!target || !target.isAlive()) return;
-    addToLog(`${player.name} seizes the moment! (Opportunity Attack)`, "text-yellow-300 font-bold");
-    player.tempAttackMods = { multiplier };
-    await performPlayerAttack(target);
-    delete player.tempAttackMods;
-}
-
-async function checkLanceOpportunityAttack(enemy, prevX, prevY, nextX, nextY) {
-    try {
-        if (!player?.skillToggles || player.equippedWeapon?.class !== 'Lance') return false;
-        const bastion = player.skillToggles['phalanx_formation'];
-        const turtle = player.skillToggles['world_turtle_formation'];
-        if (!bastion && !turtle) return false;
-
-        let weaponRange = player.equippedWeapon.range || 1;
-        if (player.race === 'Pinionfolk' && player.level >= 20) weaponRange += 2;
-        if (player.statusEffects?.bonus_range) weaponRange += player.statusEffects.bonus_range.range;
-
-        const distOld = Math.abs(player.x - prevX) + Math.abs(player.y - prevY);
-        const distNew = Math.abs(player.x - nextX) + Math.abs(player.y - nextY);
-
-        if (turtle && distNew <= weaponRange && player.mp >= 15) {
-            player.mp -= 15;
-            addToLog("Aspidochelone Stance active!", "text-teal-300");
-            await performOpportunityAttack(enemy, 1.0);
-            updateStatsView();
-        } else if (bastion && distOld > weaponRange && distNew <= weaponRange) {
-            addToLog("Iron Bastion impales the approaching foe!", "text-yellow-300");
-            await performOpportunityAttack(enemy, 0.5);
-            updateStatsView();
-        }
-    } catch (err) {
-        console.error("Lance Opportunity Attack fallback:", err);
+    if (player.skillToggles?.['insatiable_void'] && !player.hasAttackedThisTurn && !gameState.battleEnded) {
+        const selfDmg = Math.max(1, Math.floor(player.maxHp * 0.10));
+        player.hp = Math.max(0, player.hp - selfDmg);
+        addToLog(`Insatiable Void hungers! You lose ${selfDmg} HP for not attacking.`, 'text-red-400');
+        updateStatsView();
     }
-    return false;
 }
 
-// =============================================================================
-// SECTION 4: BATTLE INITIALIZATION & DRONE SPAWNING
-// =============================================================================
+function restoreDefaultAffinities() {
+    const fb = player?.statusEffects?.void_feedback;
+    if (!fb) return;
+    player.weaponElement = fb.originalWeaponEl || 'none';
+    if (player.equippedArmor) player.equippedArmor.element = fb.originalArmorEl || null;
+    if (player.equippedShield) player.equippedShield.element = fb.originalShieldEl || null;
+    delete player.statusEffects.void_feedback;
+}
 
-/**
- * Spawns an Artificer Magic Drone for either the Player (`activeDrone`)
- * or an NPC Ally (`npcActiveDrone`).
- */
 function spawnDrone(owner, isNpc = false) {
-    const slotKey = isNpc ? 'npcActiveDrone' : 'activeDrone';
-    if (!owner || !owner.isAlive() || gameState[slotKey]) return;
-
+    if (!owner) return null;
     const drone = new Drone(owner);
-    const potentialSpawns = [
-        { x: owner.x + 1, y: owner.y }, { x: owner.x - 1, y: owner.y },
-        { x: owner.x, y: owner.y + 1 }, { x: owner.x, y: owner.y - 1 }
-    ];
-
-    const spawnCell = potentialSpawns.find(c => !isCellBlocked(c.x, c.y, false, false));
-    if (spawnCell) {
-        drone.x = spawnCell.x;
-        drone.y = spawnCell.y;
-        gameState[slotKey] = drone;
-        addToLog(`A whirring drone materializes beside ${owner.name}!`, "text-cyan-400");
-        renderBattleGrid();
-    } else {
-        addToLog(`No space for ${owner.name} to summon their drone!`, 'text-red-400');
-        owner.mp += owner.signatureAbilityData?.cost || 0;
-        owner.signatureAbilityUsed = false;
-    }
-}
-
-// Backwards-compatible alias for NPC Ally drone summoning
-function spawnNpcDrone(ally) {
-    spawnDrone(ally, ally !== player);
-}
-
-function _activateNpcStartOfBattleAbilities(ally) {
-    if (!ally?.signatureAbilityData) return;
-    const ability = ally.signatureAbilityData;
-    const cost = ability.cost || 0;
-
-    if (ability.type === 'toggle') {
-        if (ally.mp >= ally.mpToggleThreshold) {
-            ally.signatureAbilityToggleActive = true;
-            addToLog(`${ally.name} activates ${ability.name}!`, 'text-blue-300');
-            if (ally._classKey === 'magus') ally.activeModeIndex = -1;
-        }
-    } else if (ability.type === 'signature' && (ally._classKey === 'barbarian' || ally._classKey === 'artificer')) {
-        if (ally.mp >= cost) {
-            ally.mp -= cost;
-            ally.signatureAbilityUsed = true;
-            addToLog(`${ally.name} uses ${ability.name}!`, 'text-blue-300 font-bold');
-            if (ally._classKey === 'barbarian') {
-                ally.statusEffects.buff_enrage = { duration: ability.duration };
-                addToLog(`${ally.name} flies into a rage!`, 'text-red-400');
-            } else if (ally._classKey === 'artificer') {
-                spawnDrone(ally, true);
-            }
+    const offsets = shuffleArray([{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }]);
+    let placed = false;
+    for (const o of offsets) {
+        if (!isCellBlocked(owner.x + o.x, owner.y + o.y, false, false)) {
+            drone.x = owner.x + o.x;
+            drone.y = owner.y + o.y;
+            placed = true;
+            break;
         }
     }
+    if (!placed) {
+        drone.x = owner.x;
+        drone.y = owner.y;
+    }
+    if (isNpc) gameState.npcActiveDrone = drone;
+    else gameState.activeDrone = drone;
+    addToLog(`${owner.name} deploys a ${drone.name}!`, 'text-cyan-300 font-bold');
+    renderBattleGrid();
+    return drone;
 }
+
+// =============================================================================
+// SECTION 4: BATTLE INITIALIZATION, SUB-MENUS & AOE PREVIEW
+// =============================================================================
 
 function startBattle(biomeKey, options = {}) {
+    if (!player) return;
+
+    const isTraining = Boolean(options.trainingConfig && !options.isDungeon);
+    if (isTraining) {
+        preTrainingState = { hp: player.hp, mp: player.mp };
+        player.hp = player.maxHp;
+        player.mp = player.maxMp;
+    } else if (!options.isDungeon) {
+        preTrainingState = null;
+    }
+
+    gameState.currentView = 'battle';
+    gameState.currentBiome = biomeKey;
+    gameState.battleEnded = false;
+    gameState.playerIsDying = false;
+    gameState.isPlayerTurn = true;
+    gameState.action = null;
+    gameState.spellToCast = null;
+    gameState.itemToUse = null;
+    gameState.currentActiveSkill = null;
+    gameState.pendingTarget = null;
+    gameState.isMovementOnlyTurn = false;
+    gameState.suppressTurnEnd = false;
+    gameState.comboTarget = null;
+    gameState.comboTargetId = null;
+    gameState.comboCount = 0;
+    gameState.markedTarget = null;
+    gameState.activeDrone = null;
+    gameState.npcActiveDrone = null;
+    gameState.gridObjects = [];
+    gameState.tempObstacles = [];
     gameState.tempHazards = [];
     gameState.slagRemnants = [];
     gameState.zeusStakes = [];
-    gameState.isDungeon = Boolean(options?.isDungeon);
-    preTrainingState = (options?.trainingConfig && !gameState.isDungeon)
-        ? { hp: player.hp, mp: player.mp }
-        : null;
+    gameState.battleZoom = 1;
+    gameState.battlePanX = 0;
+    gameState.battlePanY = 0;
+    isProcessingAction = false;
 
-    player.specialWeaponStates = {};
+    player.signatureAbilityUsed = false;
     player.encounterFlags = {};
+    player.specialWeaponStates = {};
     player.tilesMovedThisTurn = 0;
     player.tilesMovedLastTurn = 0;
-    player.curvedSwordMomentum = 0;
-    player.hasHitEnemyThisTurn = false;
+    player.hasMovedThisTurn = false;
+    player.hasAttackedThisTurn = false;
+    player.stealthBrokenThisTurn = false;
     player.staticCharge = 0;
+    player.curvedSwordMomentum = 0;
     delete player.tempRiftEntrance;
 
-    gameState.battleEnded = false;
-    gameState.bladeWaltzTriggered = false;
-    gameState.currentBiome = biomeKey;
-    gameState.consecutionStacks = 0;
-    gameState.lastTargetId = null;
-    gameState.usedElements = [];
-    gameState.tempObstacles = [];
-    gameState.action = null;
-    gameState.comboTarget = null;
-    gameState.comboCount = 0;
-    gameState.lastSpellElement = 'none';
-    gameState.gridObjects = [];
-    gameState.activeDrone = null;
-    gameState.npcActiveDrone = null;
-    gameState.markedTarget = null;
-
-    if ($('#inventory-btn')) $('#inventory-btn').disabled = false;
-    if ($('#character-sheet-btn')) $('#character-sheet-btn').disabled = false;
-
-    player.clearBattleBuffs();
-    player.combatTags = {};
-    player.signatureAbilityUsed = false;
-    player.signatureAbilityToggleActive = false;
-
-    // Reset Ally
-    if (player.npcAlly) {
-        player.npcAlly.isFled = false;
-        player.npcAlly.clearBattleBuffs();
-        player.npcAlly.hp = Math.min(player.npcAlly.maxHp, player.npcAlly.hp);
-        player.npcAlly.mp = Math.min(player.npcAlly.maxMp, player.npcAlly.mp);
-        player.npcAlly.x = -1;
-        player.npcAlly.y = -1;
-        player.npcAlly.signatureAbilityUsed = false;
-        player.npcAlly.signatureAbilityToggleActive = false;
-        player.npcAlly.activeModeIndex = -1;
-        player.npcAlly.npcAllyMarkedTarget = null;
-
-        if (!player.npcAlly.isResting && player.encountersSinceLastPay < 5) {
-            player.npcAlly._50PercentLogged = false;
-            player.npcAlly._10PercentLogged = false;
-            const dialogueType = options?.trainingConfig ? 'START_TRAIN' : 'START_BATTLE';
-            addToLog(`(${player.npcAlly.name})<br>"${player.npcAlly._getDialogue(dialogueType, player.name)}"`, 'text-gray-400');
+    // Minerva Aegis start-of-battle heal
+    if (player.equippedShield?.effect?.start_battle_heal) {
+        const { threshold, amount } = player.equippedShield.effect.start_battle_heal;
+        if (player.hp < player.maxHp * threshold) {
+            const heal = Math.floor(player.maxHp * amount);
+            player.hp = Math.min(player.maxHp, player.hp + heal);
+            addToLog(`Minerva Aegis surges, restoring ${heal} HP!`, 'text-yellow-300 font-bold');
         }
     }
 
-    // Determine Grid Layout
-    const isTutorial = tutorialState.isActive && ['wilderness_select', 'map_node_select'].includes(tutorialState.sequence[tutorialState.currentIndex]?.id);
-    const isTraining = Boolean(options?.trainingConfig);
-    const isMapNode = Boolean(options?.nodeType);
-
-    let gridData;
-    if (isTutorial) {
-        gridData = BATTLE_GRIDS['square_5x5'];
-    } else if (isTraining) {
-        const safeSize = Math.max(5, Math.min(15, options.trainingConfig.gridSize || 5));
-        gridData = { width: safeSize, height: safeSize, layout: new Array(safeSize * safeSize).fill(1) };
+    // 1. Setup Grid Dimensions
+    if (options.trainingConfig?.gridSize) {
+        const sz = options.trainingConfig.gridSize;
+        gameState.gridWidth = sz;
+        gameState.gridHeight = sz;
+        gameState.gridLayout = new Array(sz * sz).fill(1);
     } else {
-        gridData = generateDynamicBattleLayout(options?.nodeType === 'boss');
+        const gridKeys = Object.keys(BATTLE_GRIDS);
+        const picked = BATTLE_GRIDS[gridKeys[Math.floor(Math.random() * gridKeys.length)]] || BATTLE_GRIDS.square_5x5;
+        gameState.gridWidth = picked.width;
+        gameState.gridHeight = picked.height;
+        gameState.gridLayout = [...picked.layout];
     }
 
-    gameState.gridWidth = gridData.width;
-    gameState.gridHeight = gridData.height;
-    gameState.gridLayout = gridData.layout;
+    const cols = gameState.gridWidth;
+    const rows = gameState.gridHeight;
 
-    // Generate Enemies
-    if (isMapNode || isTraining || isTutorial) currentEnemies = [];
-
-    if (currentEnemies.length === 0) {
-        if (isTutorial) {
-            currentEnemies.push(new Enemy(MONSTER_SPECIES['goblin'], MONSTER_RARITY['common'], player.level));
-        } else if (isTraining) {
-            const mult = options.trainingConfig.statMultiplier || 1.0;
-            options.trainingConfig.enemies.forEach(cfg => {
-                const species = MONSTER_SPECIES[cfg.key];
-                const rarity = MONSTER_RARITY[cfg.rarity];
-                if (!species || !rarity) return;
-
-                let elementData = { key: 'none', adjective: '' };
-                if (cfg.element && cfg.element !== 'none' && ELEMENTS[cfg.element]) {
-                    elementData = { key: cfg.element, adjective: ELEMENTS[cfg.element].adjective };
-                }
-
-                const enemy = new Enemy(species, rarity, player.level, elementData);
-                if (cfg.isBoss) {
-                    enemy.isBoss = true;
-                }
-                if (mult !== 1.0) {
-                    enemy.maxHp = Math.floor(enemy.maxHp * mult);
-                    enemy.hp = enemy.maxHp;
-                    enemy.strength = Math.floor(enemy.strength * mult);
-                }
-                currentEnemies.push(enemy);
-            });
-        } else if (isMapNode) {
-            if (options.nodeType === 'elite') {
-                const temp = generateEnemy(biomeKey);
-                const rarityKey = Math.random() < 0.7 ? 'rare' : 'epic';
-                currentEnemies.push(new Enemy(temp.speciesData, MONSTER_RARITY[rarityKey], player.level));
-            } else if (options.nodeType === 'boss') {
-                const species = MONSTER_SPECIES[options.bossKey] || generateEnemy(biomeKey).speciesData;
-                const boss = new Enemy(species, MONSTER_RARITY['legendary'], player.level);
-                boss.hp = Math.floor(boss.maxHp * 5);
-                boss.maxHp = boss.hp;
-                boss.strength = Math.floor(boss.strength * 2);
-                boss.isBoss = true;
-                currentEnemies.push(boss);
-            } else if (options.nodeType === 'monster_lured') {
-                const species = MONSTER_SPECIES[options.speciesKey] || generateEnemy(biomeKey).speciesData;
-                currentEnemies.push(new Enemy(species, MONSTER_RARITY['common'], player.level));
-            } else {
-                let minE = 1, maxE = 1;
-                if (player.level >= 20) { minE = 3; maxE = 5; }
-                else if (player.level >= 10) { minE = 2; maxE = 4; }
-                else if (player.level >= 6) { minE = 1; maxE = 3; }
-                else if (player.level >= 4) { minE = 1; maxE = 2; }
-
-                let numEnemies = Math.floor(Math.random() * (maxE - minE + 1)) + minE;
-                if (player.statusEffects.monster_lure) numEnemies = Math.min(6, numEnemies + 2);
-
-                for (let i = 0; i < numEnemies; i++) {
-                    let enemy = generateEnemy(biomeKey);
-                    let safety = 0;
-                    while (enemy.rarityData.key === 'legendary' && safety < 10) {
-                        enemy = generateEnemy(biomeKey);
-                        safety++;
-                    }
-                    currentEnemies.push(enemy);
-                }
+    // 2. Spawn Enemies
+    currentEnemies = [];
+    if (options.trainingConfig?.enemies) {
+        const statMult = options.trainingConfig.statMultiplier || 1.0;
+        options.trainingConfig.enemies.forEach((cfg, idx) => {
+            const species = MONSTER_SPECIES[cfg.key] || MONSTER_SPECIES['goblin'];
+            const rarity = MONSTER_RARITY[cfg.rarity] || MONSTER_RARITY['common'];
+            const elKey = cfg.element || 'none';
+            const elData = elKey !== 'none' && ELEMENTS[elKey]
+                ? { key: elKey, adjective: ELEMENTS[elKey].adjective }
+                : { key: 'none', adjective: '' };
+            const enemy = new Enemy(species, rarity, player.level, elData);
+            if (cfg.isBoss) enemy.isBoss = true;
+            if (statMult !== 1.0) {
+                enemy.maxHp = Math.floor(enemy.maxHp * statMult);
+                enemy.hp = enemy.maxHp;
+                enemy.strength = Math.floor(enemy.strength * statMult);
             }
-        } else {
-            let numEnemies = (player.level >= 6 && Math.random() > 0.8) ? 2 : 1;
-            if (player.statusEffects.monster_lure) numEnemies = Math.min(4, numEnemies + 2);
-            for (let i = 0; i < numEnemies; i++) currentEnemies.push(generateEnemy(biomeKey));
+            enemy.id = `enemy_${idx}_${Date.now()}`;
+            currentEnemies.push(enemy);
+        });
+    } else if (options.nodeType === 'boss' && options.bossKey && MONSTER_SPECIES[options.bossKey]) {
+        const species = MONSTER_SPECIES[options.bossKey];
+        const rarity = MONSTER_RARITY['legendary'];
+        const elKey = resolveEnemyElement(species, biomeKey);
+        const elData = elKey !== 'none' && ELEMENTS[elKey] ? { key: elKey, adjective: ELEMENTS[elKey].adjective } : { key: 'none', adjective: '' };
+        const boss = new Enemy(species, rarity, player.level, elData);
+        boss.isBoss = true;
+        boss.maxHp = Math.floor(boss.maxHp * 5);
+        boss.hp = boss.maxHp;
+        boss.strength = Math.floor(boss.strength * 2);
+        boss.name = species.rarityNames?.boss || `Boss ${boss.name}`;
+        boss.id = `boss_${Date.now()}`;
+        currentEnemies.push(boss);
+    } else {
+        let count = options.nodeType === 'elite' ? (Math.floor(Math.random() * 2) + 2) : (Math.floor(Math.random() * 3) + 1);
+        if (player.statusEffects?.monster_lure) count += 2;
+        count = Math.min(count, Math.max(1, Math.floor((cols * rows) / 4)));
+        for (let i = 0; i < count; i++) {
+            const enemy = generateEnemy(biomeKey);
+            if (options.nodeType === 'elite' && i === 0) {
+                enemy.maxHp = Math.floor(enemy.maxHp * 1.5);
+                enemy.hp = enemy.maxHp;
+            }
+            enemy.id = `enemy_${i}_${Date.now()}`;
+            currentEnemies.push(enemy);
         }
     }
 
-    // Place Entities & Obstacles
-    const validCells = [];
-    for (let y = 0; y < gameState.gridHeight; y++) {
-        for (let x = 0; x < gameState.gridWidth; x++) {
-            if (gameState.gridLayout[y * gameState.gridWidth + x] === 1) validCells.push({ x, y });
-        }
+    // 3. Place Player & NPC Ally on Bottom Row
+    player.x = Math.floor(cols / 2);
+    player.y = rows - 1;
+    player.facing = 1;
+
+    const ally = player.npcAlly;
+    if (ally && !ally.isResting && player.encountersSinceLastPay < 5 && !isTraining) {
+        ally.hp = Math.max(1, ally.hp);
+        ally.isFled = false;
+        ally.signatureAbilityUsed = false;
+        ally.x = Math.max(0, player.x - 1);
+        ally.y = rows - 1;
+        ally.facing = 1;
+    } else if (ally) {
+        ally.x = -1;
+        ally.y = -1;
     }
 
-    const occupied = new Set();
-    const pickFree = (list) => {
-        const free = list.filter(c => !occupied.has(`${c.x},${c.y}`));
-        return free.length > 0 ? free[Math.floor(Math.random() * free.length)] : null;
-    };
-
-    const pCell = pickFree(validCells.filter(c => c.y >= Math.floor(gameState.gridHeight / 2))) || pickFree(validCells);
-    player.x = pCell.x;
-    player.y = pCell.y;
-    occupied.add(`${player.x},${player.y}`);
-
-    const enemyArea = validCells.filter(c => c.y < Math.floor(gameState.gridHeight / 2));
+    // 4. Place Enemies in Upper Half
+    const enemySlots = [];
+    for (let y = 0; y < Math.max(2, Math.floor(rows / 2)); y++) {
+        for (let x = 0; x < cols; x++) {
+            if (!(x === player.x && y === player.y)) enemySlots.push({ x, y });
+        }
+    }
+    shuffleArray(enemySlots);
     currentEnemies.forEach((enemy, idx) => {
-        enemy.id = enemy.id || `enemy_${Date.now()}_${idx}`;
-        enemy.isMarked = false;
-        enemy.hasDealtDamageThisEncounter = false;
-        const cell = pickFree(enemyArea) || pickFree(validCells);
-        if (cell) {
-            enemy.x = cell.x;
-            enemy.y = cell.y;
-            occupied.add(`${cell.x},${cell.y}`);
-        } else {
-            enemy.x = -1;
-            enemy.y = -1;
-        }
+        const slot = enemySlots[idx] || { x: idx % cols, y: 0 };
+        enemy.x = slot.x;
+        enemy.y = slot.y;
+        enemy.facing = -1;
     });
 
-    if (player.npcAlly && player.npcAlly.hp > 0 && !player.npcAlly.isResting && player.encountersSinceLastPay < 5) {
-        const adj = [
-            { x: player.x + 1, y: player.y }, { x: player.x - 1, y: player.y },
-            { x: player.x, y: player.y + 1 }, { x: player.x, y: player.y - 1 }
-        ].filter(c =>
-            c.x >= 0 && c.x < gameState.gridWidth &&
-            c.y >= 0 && c.y < gameState.gridHeight &&
-            gameState.gridLayout[c.y * gameState.gridWidth + c.x] === 1 &&
-            !occupied.has(`${c.x},${c.y}`)
-        );
-
-        if (adj.length > 0) {
-            const spot = adj[Math.floor(Math.random() * adj.length)];
-            player.npcAlly.x = spot.x;
-            player.npcAlly.y = spot.y;
-            occupied.add(`${spot.x},${spot.y}`);
-            _activateNpcStartOfBattleAbilities(player.npcAlly);
-        } else {
-            addToLog("No room for ally!", "text-yellow-400");
-        }
-    }
-
-    const totalCells = gameState.gridWidth * gameState.gridHeight;
-    const obsDef = BIOMES[biomeKey]?.obstacle || { char: '🪨', name: 'Rock' };
-    for (let i = 0; i < Math.max(2, Math.floor(totalCells * 0.08)); i++) {
-        const cell = pickFree(validCells);
-        if (cell) {
-            gameState.gridObjects.push({ x: cell.x, y: cell.y, type: 'obstacle', hp: 1, emoji: obsDef.char, name: obsDef.name });
-            occupied.add(`${cell.x},${cell.y}`);
-        }
-    }
-    for (let i = 0; i < Math.max(1, Math.floor(totalCells * 0.05)); i++) {
-        const cell = pickFree(validCells);
-        if (cell) {
-            gameState.gridObjects.push({ x: cell.x, y: cell.y, type: 'terrain', hp: Infinity, emoji: '🔳', name: 'Deep Terrain' });
-            occupied.add(`${cell.x},${cell.y}`);
-        }
-    }
-
-    // Apply Theme & Minerva Aegis Start-of-Battle Heal
-    if (gameState.isDungeon) applyTheme(gameState.currentDungeon);
-    else if (!isTraining) applyTheme(BIOMES[biomeKey]?.theme || 'default');
-    else applyTheme('town');
-
-    lastViewBeforeInventory = 'battle';
-    gameState.currentView = 'battle';
-
-    const enemyNames = currentEnemies.map(e => `<span class="font-bold text-red-400">${e.name}</span>`).join(', ');
-    const allyLog = (player.npcAlly && player.npcAlly.x !== -1) ? ` with your ally, <span class="font-bold text-blue-400">${player.npcAlly.name}</span>,` : "";
-    addToLog(isTraining && !gameState.isDungeon ? `Training against: ${enemyNames}!` : `You encounter: ${enemyNames}${allyLog}!`, isTraining && !gameState.isDungeon ? 'text-yellow-300' : '');
-
-    const healCfg = player.equippedShield?.effect?.start_battle_heal;
-    if (healCfg) {
-        const thresholdHp = Math.floor(player.maxHp * healCfg.threshold);
-        if (player.hp < thresholdHp) {
-            const healAmount = Math.min(Math.floor(player.maxHp * healCfg.amount), thresholdHp - player.hp);
-            if (healAmount > 0) {
-                player.hp = Math.min(player.maxHp, player.hp + healAmount);
-                addToLog(`Your ${player.equippedShield.name} glows softly! Recovered ${healAmount} HP.`, "text-green-400 font-bold");
-                updateStatsView();
+    // 5. Place Biome Obstacles on Free Tiles
+    const biome = BIOMES[biomeKey];
+    if (biome?.obstacle && !options.isDungeon) {
+        const obsCount = Math.min(4, Math.floor((cols * rows) / 10));
+        for (let i = 0; i < obsCount; i++) {
+            const ox = Math.floor(Math.random() * cols);
+            const oy = Math.floor(Math.random() * rows);
+            if (!isCellBlocked(ox, oy, false, false)) {
+                gameState.gridObjects.push({
+                    type: 'obstacle', x: ox, y: oy, hp: 3,
+                    emoji: biome.obstacle.char, name: biome.obstacle.name
+                });
             }
         }
     }
 
-    beginPlayerTurn();
-    if (isTutorial) advanceTutorial();
+    applyTheme(options.isDungeon ? (gameState.currentDungeon || 'olympus_mons') : (biome?.theme || 'default'));
+    addToLog(`Battle started against ${currentEnemies.map(e => e.name).join(', ')}!`, 'text-red-400 font-bold');
+    updateStatsView();
+    renderBattleGrid();
+}
+
+/**
+ * Formats a concise one-line effect summary for battle item cards.
+ */
+function _getBattleItemSummary(details) {
+    if (!details) return '';
+    if (details.type === 'healing') {
+        const mpPart = details.mp_restore ? ` • +${details.mp_restore} MP` : '';
+        return `Restores +${details.amount} HP${mpPart}`;
+    }
+    if (details.type === 'mana_restore') return `Restores +${details.amount} MP`;
+    if (details.type === 'cleanse') return 'Cleanses all negative debuffs';
+    if (details.type === 'cleanse_specific') {
+        const list = (details.effects_to_cleanse || []).map(capitalize).join(', ');
+        return list ? `Cures ${list}` : 'Removes specific debuffs';
+    }
+    if (details.type === 'trap') return `Range ${details.range || 3} • Ground Trap`;
+    if (details.type === 'enchant') return `Range ${details.range || 4} • Elemental Blast`;
+    if (details.type === 'debuff_apply' || details.type === 'debuff_special') {
+        const rng = details.range ? `Range ${details.range} • ` : '';
+        const dmg = details.effect?.damage ? `${details.effect.damage} Dmg • ` : '';
+        return `${rng}${dmg}Debuff`;
+    }
+    if (details.type === 'experimental') return `Tier ${details.tier || 1} • Random Effect`;
+    if (details.effect?.type === 'buff_elemental_grease') {
+        return `+1d8 ${capitalize(details.effect.element || '')} Weapon Coating`;
+    }
+    if (details.effect?.type === 'grant_bounty') return 'Consume for XP & Gold Bounty';
+    if (details.effect?.type?.startsWith('resist_')) {
+        const el = capitalize(details.effect.type.replace('resist_', ''));
+        const pct = Math.round((1 - (details.effect.multiplier || 0.85)) * 100);
+        return `+${pct}% ${el} Resist (${details.effect.duration || 10}t)`;
+    }
+    return capitalize((details.type || 'Item').replace(/_/g, ' '));
+}
+
+function renderBattle(mode = 'grid') {
+    if (mode === 'grid') {
+        renderBattleGrid();
+        return;
+    }
+
+    const container = document.createElement('div');
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+
+    const elemMeta = {
+        fire:      { icon: '🔥', border: 'border-l-red-500',     badge: 'text-red-300 bg-red-950/60 border-red-700/60' },
+        water:     { icon: '💧', border: 'border-l-sky-400',     badge: 'text-sky-300 bg-sky-950/60 border-sky-700/60' },
+        earth:     { icon: '🪨', border: 'border-l-amber-500',   badge: 'text-amber-300 bg-amber-950/60 border-amber-700/60' },
+        wind:      { icon: '💨', border: 'border-l-teal-400',    badge: 'text-teal-300 bg-teal-950/60 border-teal-700/60' },
+        lightning: { icon: '⚡', border: 'border-l-yellow-400',  badge: 'text-yellow-300 bg-yellow-950/60 border-yellow-700/60' },
+        nature:    { icon: '🌿', border: 'border-l-green-500',   badge: 'text-green-300 bg-green-950/60 border-green-700/60' },
+        light:     { icon: '✨', border: 'border-l-yellow-200',  badge: 'text-yellow-100 bg-yellow-900/40 border-yellow-500/50' },
+        void:      { icon: '⚫', border: 'border-l-purple-500',  badge: 'text-purple-300 bg-purple-950/70 border-purple-700/60' },
+        healing:   { icon: '💚', border: 'border-l-emerald-400', badge: 'text-emerald-300 bg-emerald-950/60 border-emerald-700/60' },
+        none:      { icon: '🔮', border: 'border-l-indigo-400',  badge: 'text-indigo-200 bg-indigo-950/60 border-indigo-700/60' }
+    };
+
+    if (mode === 'magic') {
+        const hasCatalyst = Boolean(player.equippedCatalyst && player.equippedCatalyst.name !== 'None');
+        const known = Object.keys(player.spells || {}).filter(k => SPELLS[k]);
+
+        const groups = [
+            { title: 'Single-Target Spells', icon: '🎯', accent: 'text-purple-300 border-purple-500/40', keys: [] },
+            { title: 'Area-of-Effect Spells', icon: '💥', accent: 'text-fuchsia-300 border-fuchsia-500/40', keys: [] },
+            { title: 'Support & Healing', icon: '✨', accent: 'text-emerald-300 border-emerald-500/40', keys: [] }
+        ];
+
+        const elOrder = ['fire', 'water', 'earth', 'wind', 'lightning', 'nature', 'light', 'void', 'healing', 'none'];
+        known.sort((a, b) => {
+            const diff = elOrder.indexOf(SPELLS[a].element || 'none') - elOrder.indexOf(SPELLS[b].element || 'none');
+            return diff !== 0 ? diff : SPELLS[a].tiers[0].name.localeCompare(SPELLS[b].tiers[0].name);
+        });
+
+        known.forEach(key => {
+            const tree = SPELLS[key];
+            if (tree.element === 'healing' || tree.type === 'support') groups[2].keys.push(key);
+            else if (tree.type === 'aoe') groups[1].keys.push(key);
+            else groups[0].keys.push(key);
+        });
+
+        // Show active magic modifiers if any are enabled
+        const magicTags = [];
+        if (player._classKey === 'magus' && player.activeModeIndex > -1) {
+            magicTags.push(player.signatureAbilityData?.modes?.[player.activeModeIndex] || 'Arcane Mode');
+        }
+        if (player.skillToggles?.['mana_overload']) magicTags.push('Soul Burn (1.5x Dmg / 2x MP)');
+        if (player.skillToggles?.['singularity']) magicTags.push('Singularity (AoE → ST 200%)');
+        if (player.skillToggles?.['rain_of_ruin']) magicTags.push('Bombardment (3 Waves)');
+        if (player.skillToggles?.['mana_barrage']) magicTags.push('Aetheric Torrent (3x Burst)');
+        if (player.skillToggles?.['void_trance']) magicTags.push('Meditating (Casting Locked)');
+
+        const sectionsHtml = groups.filter(g => g.keys.length > 0).map(g => {
+            const cards = g.keys.map(key => {
+                const tree = SPELLS[key];
+                const tier = player.spells[key].tier || 1;
+                const sp = tree.tiers[tier - 1] || tree.tiers[0];
+                const cost = calculateEffectiveSpellCost(key);
+                const canAfford = player.mp >= cost;
+                const disabled = !hasCatalyst || !canAfford || Boolean(player.skillToggles?.['void_trance']);
+                const meta = elemMeta[tree.element] || elemMeta.none;
+
+                const subInfo = tree.type === 'support'
+                    ? 'Self / Battle Buff'
+                    : (sp.damage ? `${sp.damage[0]}d${sp.damage[1]} ${capitalize(tree.element === 'none' ? 'Arcane' : tree.element)}${tree.type === 'aoe' ? ' • AoE' : ''}` : capitalize(tree.element));
+
+                return `<button type="button"
+                    onclick="hideTooltip(); battleAction('magic_select', '${key}')"
+                    onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()"
+                    ${disabled ? 'disabled' : ''}
+                    class="w-full text-left p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/90 border border-slate-600/80 border-l-4 ${meta.border} transition-all flex items-center justify-between gap-2 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-sm leading-none">${meta.icon}</span>
+                            <span class="font-bold text-sm text-white truncate">${sp.name}</span>
+                            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded border ${meta.badge} flex-shrink-0">T${tier}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-0.5 truncate">${subInfo}</p>
+                    </div>
+                    <span class="text-xs font-mono font-bold px-2 py-1 rounded flex-shrink-0 ${canAfford ? 'bg-blue-950/80 text-blue-300 border border-blue-700/60' : 'bg-red-950/80 text-red-400 border border-red-700/60'}">${cost} MP</span>
+                </button>`;
+            }).join('');
+
+            return `<div class="mb-3 last:mb-0">
+                <div class="flex items-center justify-between border-b ${g.accent} pb-1 mb-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider ${g.accent.split(' ')[0]}">${g.icon} ${g.title}</h3>
+                    <span class="text-[10px] text-gray-400 font-mono">${g.keys.length}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cards}</div>
+            </div>`;
+        }).join('');
+
+        container.innerHTML = `
+            <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+                <div>
+                    <h2 class="font-medieval text-2xl text-purple-200 title-glow leading-none">Cast Magic</h2>
+                    <p class="text-[11px] text-gray-400 mt-0.5">Catalyst: <span class="${hasCatalyst ? 'text-purple-300 font-semibold' : 'text-red-400 font-semibold'}">${hasCatalyst ? player.equippedCatalyst.name : 'None Equipped'}</span></p>
+                </div>
+                <div class="text-right">
+                    <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-blue-950/80 border border-blue-600/60 text-blue-300">MP: ${player.mp} / ${player.maxMp}</span>
+                </div>
+            </div>
+            ${magicTags.length > 0 ? `<div class="flex flex-wrap gap-1.5 mb-2 flex-shrink-0">${magicTags.map(t => `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-950/80 border border-purple-500/60 text-purple-200">⚡ ${t}</span>`).join('')}</div>` : ''}
+            <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+                ${sectionsHtml || '<p class="text-gray-400 text-center mt-8">You have not learned any spells yet.</p>'}
+            </div>
+            <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+                <button type="button" onclick="hideTooltip(); renderBattleGrid()" class="btn btn-secondary text-sm px-5 py-1.5">Back to Battlefield</button>
+            </div>`;
+    } else if (mode === 'item') {
+        const usable = Object.keys(player.inventory.items || {}).filter(k => {
+            const d = ITEMS[k];
+            return (player.inventory.items[k] || 0) > 0 && d &&
+                ['healing', 'mana_restore', 'buff', 'buff_apply', 'cleanse', 'cleanse_specific', 'debuff_apply', 'debuff_special', 'enchant', 'trap', 'experimental'].includes(d.type);
+        });
+
+        const itemGroups = [
+            { title: 'Restoration & Recovery', icon: '🧪', accent: 'text-emerald-300 border-emerald-500/40', border: 'border-l-emerald-500', types: ['healing', 'mana_restore'], keys: [] },
+            { title: 'Cleansing & Remedies', icon: '💧', accent: 'text-cyan-300 border-cyan-500/40', border: 'border-l-cyan-400', types: ['cleanse', 'cleanse_specific'], keys: [] },
+            { title: 'Buffs & Weapon Enhancements', icon: '✨', accent: 'text-amber-300 border-amber-500/40', border: 'border-l-amber-400', types: ['buff', 'buff_apply'], keys: [] },
+            { title: 'Throwables & Traps', icon: '💣', accent: 'text-orange-300 border-orange-500/40', border: 'border-l-orange-500', types: ['debuff_apply', 'debuff_special', 'trap'], keys: [] },
+            { title: 'Elemental Essences', icon: '💎', accent: 'text-purple-300 border-purple-500/40', border: 'border-l-purple-400', types: ['enchant'], keys: [] },
+            { title: 'Experimental Concoctions', icon: '⚗️', accent: 'text-fuchsia-300 border-fuchsia-500/40', border: 'border-l-fuchsia-500', types: ['experimental'], keys: [] }
+        ];
+
+        usable.sort((a, b) => ITEMS[a].name.localeCompare(ITEMS[b].name));
+        usable.forEach(key => {
+            const type = ITEMS[key].type;
+            const grp = itemGroups.find(g => g.types.includes(type));
+            if (grp) grp.keys.push(key);
+        });
+
+        const sectionsHtml = itemGroups.filter(g => g.keys.length > 0).map(g => {
+            const cards = g.keys.map(key => {
+                const d = ITEMS[key];
+                const qty = player.inventory.items[key];
+                const summary = _getBattleItemSummary(d);
+                let itemBorder = g.border;
+                let itemIcon = g.icon;
+
+                if (d.type === 'mana_restore') { itemBorder = 'border-l-blue-500'; itemIcon = '🔷'; }
+                else if (d.type === 'enchant') {
+                    const elKey = key.replace('_essence', '');
+                    if (elemMeta[elKey]) { itemBorder = elemMeta[elKey].border; itemIcon = elemMeta[elKey].icon; }
+                } else if (d.type === 'trap') {
+                    itemIcon = '✴️';
+                }
+
+                return `<button type="button"
+                    onclick="hideTooltip(); battleAction('item_select', { itemKey: '${key}' })"
+                    onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()"
+                    class="w-full text-left p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/90 border border-slate-600/80 border-l-4 ${itemBorder} transition-all flex items-center justify-between gap-2 shadow-sm">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-sm leading-none">${itemIcon}</span>
+                            <span class="font-bold text-sm text-white truncate">${d.name}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-0.5 truncate">${summary}</p>
+                    </div>
+                    <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-slate-900/90 border border-slate-600 text-emerald-300 flex-shrink-0">x${qty}</span>
+                </button>`;
+            }).join('');
+
+            return `<div class="mb-3 last:mb-0">
+                <div class="flex items-center justify-between border-b ${g.accent} pb-1 mb-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider ${g.accent.split(' ')[0]}">${g.icon} ${g.title}</h3>
+                    <span class="text-[10px] text-gray-400 font-mono">${g.keys.length}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cards}</div>
+            </div>`;
+        }).join('');
+
+        container.innerHTML = `
+            <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+                <div>
+                    <h2 class="font-medieval text-2xl text-emerald-300 title-glow leading-none">Use Item</h2>
+                    <p class="text-[11px] text-gray-400 mt-0.5">Select a consumable, weapon oil, trap, or essence</p>
+                </div>
+                <div class="flex gap-1.5 text-xs font-mono font-bold">
+                    <span class="px-2 py-1 rounded bg-red-950/70 border border-red-700/60 text-red-300">HP ${player.hp}/${player.maxHp}</span>
+                    <span class="px-2 py-1 rounded bg-blue-950/70 border border-blue-700/60 text-blue-300">MP ${player.mp}/${player.maxMp}</span>
+                </div>
+            </div>
+            <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+                ${sectionsHtml || '<p class="text-gray-400 text-center mt-8">You have no usable battle items.</p>'}
+            </div>
+            <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+                <button type="button" onclick="hideTooltip(); renderBattleGrid()" class="btn btn-secondary text-sm px-5 py-1.5">Back to Battlefield</button>
+            </div>`;
+    } else if (mode === 'skills') {
+        const sections = [];
+
+        // 1. Class Signature Ability
+        const sig = player.signatureAbilityData;
+        if (sig) {
+            const isToggle = sig.type === 'toggle';
+            const isActive = player._classKey === 'magus'
+                ? player.activeModeIndex > -1
+                : Boolean(player.signatureAbilityToggleActive);
+            const activeLabel = player._classKey === 'magus'
+                ? (player.activeModeIndex > -1 ? sig.modes[player.activeModeIndex] : 'OFF')
+                : (player.signatureAbilityToggleActive ? 'ON' : 'OFF');
+            const disabled = !isToggle && (player.signatureAbilityUsed || player.mp < (sig.cost || 0));
+
+            const statusBadge = isToggle
+                ? `<span class="text-xs font-mono font-bold px-2.5 py-1 rounded border ${isActive ? 'bg-emerald-950/90 text-emerald-300 border-emerald-500' : 'bg-slate-900 text-gray-400 border-slate-600'}">${activeLabel}</span>`
+                : (player.signatureAbilityUsed
+                    ? `<span class="text-xs font-mono font-bold px-2 py-1 rounded bg-slate-900 text-gray-500 border border-slate-700">USED</span>`
+                    : `<span class="text-xs font-mono font-bold px-2 py-1 rounded ${player.mp >= (sig.cost || 0) ? 'bg-blue-950/80 text-blue-300 border border-blue-600/60' : 'bg-red-950/80 text-red-400 border border-red-700/60'}">${sig.cost > 0 ? `${sig.cost} MP` : 'FREE'}</span>`);
+
+            sections.push(`<div class="mb-3">
+                <div class="flex items-center justify-between border-b border-yellow-500/40 pb-1 mb-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-yellow-300">⭐ Class Signature Ability</h3>
+                    <span class="text-[10px] text-gray-400 uppercase">${capitalize(sig.type)}</span>
+                </div>
+                <button type="button" onclick="hideSimpleTooltip(); battleAction('signature_ability')" ${disabled ? 'disabled' : ''}
+                    class="w-full text-left p-2.5 rounded-lg bg-gradient-to-r from-indigo-950/90 to-slate-800/90 hover:from-indigo-900/90 hover:to-slate-700/90 border ${isActive ? 'border-yellow-400 ring-1 ring-yellow-400/50' : 'border-yellow-600/60'} border-l-4 border-l-yellow-400 transition-all flex items-center justify-between gap-3 shadow disabled:opacity-45 disabled:cursor-not-allowed">
+                    <div class="min-w-0">
+                        <div class="font-bold text-sm text-yellow-200">${sig.name}</div>
+                        <p class="text-[11px] text-gray-300 mt-0.5 line-clamp-2">${sig.description}</p>
+                    </div>
+                    <div class="flex-shrink-0">${statusBadge}</div>
+                </button>
+            </div>`);
+        }
+
+        // Split equipped Constellation skills into Active Arts vs. Stances/Toggles
+        const equipped = (player.equippedSkills || []).filter(id => SKILL_TREE[id]);
+        const activeArts = equipped.filter(id => SKILL_TREE[id].type === 'active');
+        const stances = equipped.filter(id => SKILL_TREE[id].type === 'toggle');
+
+        const buildSkillCard = (id, isToggle) => {
+            const node = SKILL_TREE[id];
+            const req = checkSkillRequirements(id);
+            const cost = node.effect?.cost || 0;
+            const isOn = isToggle && Boolean(player.skillToggles?.[node.effect?.toggle]);
+            const canAfford = isToggle || cost === 0 || player.mp >= cost;
+            const disabled = !req.allowed || !canAfford;
+
+            const catTag = node.weaponReq || (node.armorReq ? `${node.armorReq} Armor` : (node.elementReq ? `${capitalize(node.elementReq)}` : (node.branch || 'Art')));
+            const borderCls = isToggle
+                ? (isOn ? 'border-emerald-400 border-l-emerald-400 bg-purple-950/75 ring-1 ring-emerald-400/40' : 'border-slate-600/80 border-l-purple-500 bg-slate-800/90 hover:bg-slate-700/90')
+                : 'border-slate-600/80 border-l-red-500 bg-slate-800/90 hover:bg-slate-700/90';
+
+            const rightBadge = isToggle
+                ? `<span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded border flex-shrink-0 ${isOn ? 'bg-emerald-950 text-emerald-300 border-emerald-500' : 'bg-slate-900 text-gray-400 border-slate-600'}">${isOn ? 'ON' : 'OFF'}</span>`
+                : `<span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded border flex-shrink-0 ${canAfford ? 'bg-blue-950/80 text-blue-300 border-blue-700/60' : 'bg-red-950/80 text-red-400 border-red-700/60'}">${cost > 0 ? `${cost} MP` : (id === 'nullity_sphere' ? '20% HP' : 'VAR MP')}</span>`;
+
+            const subtitle = !req.allowed
+                ? `<span class="text-red-400">🔒 Requires ${req.required}</span>`
+                : `<span class="text-gray-400">${catTag}</span>`;
+
+            return `<button type="button"
+                onclick="hideSimpleTooltip(); battleAction('use_skill', '${id}')"
+                onmouseover="showSkillNodeTooltip('${id}', event)" onmouseout="hideSimpleTooltip()"
+                ${disabled ? 'disabled' : ''}
+                class="w-full text-left p-2.5 rounded-lg border border-l-4 ${borderCls} transition-all flex items-center justify-between gap-2 shadow-sm disabled:opacity-45 disabled:cursor-not-allowed">
+                <div class="min-w-0">
+                    <div class="font-bold text-sm text-white truncate">${node.name}</div>
+                    <p class="text-[11px] mt-0.5 truncate">${subtitle}</p>
+                </div>
+                ${rightBadge}
+            </button>`;
+        };
+
+        if (activeArts.length > 0) {
+            sections.push(`<div class="mb-3">
+                <div class="flex items-center justify-between border-b border-red-500/40 pb-1 mb-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-red-300">⚔️ Active Combat Arts</h3>
+                    <span class="text-[10px] text-gray-400 font-mono">${activeArts.length}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${activeArts.map(id => buildSkillCard(id, false)).join('')}</div>
+            </div>`);
+        }
+
+        if (stances.length > 0) {
+            sections.push(`<div class="mb-2">
+                <div class="flex items-center justify-between border-b border-purple-500/40 pb-1 mb-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-purple-300">🔮 Stances &amp; Toggles</h3>
+                    <span class="text-[10px] text-gray-400 font-mono">${stances.length}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${stances.map(id => buildSkillCard(id, true)).join('')}</div>
+            </div>`);
+        }
+
+        if (activeArts.length === 0 && stances.length === 0) {
+            sections.push(`<div class="p-4 rounded-lg bg-slate-800/50 border border-slate-700 text-center text-xs text-gray-400">
+                No Constellation Arts or Stances equipped. Open <strong>Character → Skills</strong> outside battle to equip them.
+            </div>`);
+        }
+
+        const passiveCount = (player.unlockedSkills || []).filter(id => {
+            const n = SKILL_TREE[id];
+            return n && !['active', 'toggle'].includes(n.type);
+        }).length;
+
+        container.innerHTML = `
+            <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+                <div>
+                    <h2 class="font-medieval text-2xl text-cyan-200 title-glow leading-none">Combat Skills</h2>
+                    <p class="text-[11px] text-gray-400 mt-0.5">Equipped: ${player.equippedWeapon?.name || 'Fists'} • ${player.equippedArmor?.name || 'Traveler’s Armor'}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="hideSimpleTooltip(); renderBattle('passives_select')" class="btn btn-secondary text-xs py-1 px-2.5">Passives (${passiveCount})</button>
+                    <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-blue-950/80 border border-blue-600/60 text-blue-300">MP: ${player.mp}/${player.maxMp}</span>
+                </div>
+            </div>
+            <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+                ${sections.join('')}
+            </div>
+            <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+                <button type="button" onclick="hideSimpleTooltip(); renderBattleGrid()" class="btn btn-secondary text-sm px-5 py-1.5">Back to Battlefield</button>
+            </div>`;
+    } else if (mode === 'passives_select') {
+        const pinned = player.pinnedPassives || [];
+        const allPassives = (player.unlockedSkills || []).filter(id => {
+            const n = SKILL_TREE[id];
+            return n && !['active', 'toggle'].includes(n.type);
+        });
+
+        const activeList = allPassives.filter(id => player.isSkillActive(id));
+        const inactiveList = allPassives.filter(id => !player.isSkillActive(id));
+
+        const renderPassiveGroup = (title, icon, accent, ids, isActiveGroup) => {
+            if (ids.length === 0) return '';
+            const sorted = [...ids].sort((a, b) => Number(pinned.includes(b)) - Number(pinned.includes(a)));
+            const cards = sorted.map(id => {
+                const node = SKILL_TREE[id];
+                const isPinned = pinned.includes(id);
+                const req = !isActiveGroup ? checkSkillRequirements(id) : null;
+                return `<div onmouseover="showSkillNodeTooltip('${id}', event)" onmouseout="hideSimpleTooltip()"
+                    class="p-2 rounded-lg bg-slate-800/90 border ${isPinned ? 'border-yellow-500/70' : 'border-slate-700'} border-l-4 ${isActiveGroup ? 'border-l-cyan-400' : 'border-l-slate-500 opacity-65'} flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="font-bold text-xs text-white truncate">${node.name}</div>
+                        <p class="text-[10px] ${isActiveGroup ? 'text-cyan-300/80' : 'text-red-400'} truncate">${isActiveGroup ? (node.branch || 'Passive') : `Inactive (${req?.required || 'Gear Mismatch'})`}</p>
+                    </div>
+                    <button type="button" onclick="togglePassivePin('${id}')" class="text-xs px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 hover:border-yellow-400" title="Pin Passive">${isPinned ? '📌' : '📍'}</button>
+                </div>`;
+            }).join('');
+
+            return `<div class="mb-3 last:mb-0">
+                <div class="flex items-center justify-between border-b ${accent} pb-1 mb-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider ${accent.split(' ')[0]}">${icon} ${title}</h3>
+                    <span class="text-[10px] text-gray-400 font-mono">${ids.length}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cards}</div>
+            </div>`;
+        };
+
+        container.innerHTML = `
+            <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+                <h2 class="font-medieval text-2xl text-cyan-200 title-glow leading-none">Learned Passives</h2>
+                <button type="button" onclick="hideSimpleTooltip(); renderBattle('skills')" class="btn btn-primary text-xs py-1 px-3">Back to Skills</button>
+            </div>
+            <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+                ${renderPassiveGroup('Active With Current Gear', '✅', 'text-cyan-300 border-cyan-500/40', activeList, true)}
+                ${renderPassiveGroup('Inactive (Gear Requirement Not Met)', '🔒', 'text-gray-400 border-slate-600', inactiveList, false)}
+                ${allPassives.length === 0 ? '<p class="text-gray-400 text-center mt-8">No passives unlocked yet.</p>' : ''}
+            </div>
+            <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+                <button type="button" onclick="hideSimpleTooltip(); renderBattleGrid()" class="btn btn-secondary text-sm px-5 py-1.5">Back to Battlefield</button>
+            </div>`;
+    }
+
+    render(container);
+    mainView.classList.remove('items-center', 'justify-center', 'p-4', 'p-6', 'overflow-y-auto');
+    mainView.classList.add('p-3', 'overflow-hidden');
 }
 
 function returnToBattleFromInventory() {
     gameState.currentView = 'battle';
-    const turnWasConsumed = !gameState.isPlayerTurn;
-    isProcessingAction = false;
+    renderBattleGrid();
+    if (!gameState.isPlayerTurn && isProcessingAction) {
+        finalizePlayerAction();
+    }
+}
 
-    if (turnWasConsumed) {
-        renderBattleGrid();
-        setTimeout(finalizePlayerAction, 50);
-    } else {
-        gameState.action = null;
-        renderBattleGrid();
+function previewAoE(x, y, show) {
+    if (typeof window.clearAoEHighlights === 'function') window.clearAoEHighlights();
+    if (!show || typeof window.highlightAoE !== 'function') return;
+
+    if (gameState.action === 'magic_cast' && gameState.spellToCast) {
+        const sp = SPELLS[gameState.spellToCast];
+        if (sp?.type === 'aoe' && !player.skillToggles?.['singularity']) {
+            const radius = (player._classKey === 'magus' && player.activeModeIndex === 1) ? 2 : 1;
+            window.highlightAoE(x, y, 'square', player.x, player.y, radius);
+        }
+    } else if (gameState.action === 'skill_target' && gameState.currentActiveSkill) {
+        const sk = gameState.currentActiveSkill;
+        if (['glacial_ordnance', 'crucible_of_bloom', 'pyroclastic_geode'].includes(sk)) {
+            window.highlightAoE(x, y, 'square', player.x, player.y, 1);
+        } else if (sk === 'earth_splitter') {
+            window.highlightAoE(x, y, 'cone', player.x, player.y, 1);
+        }
     }
 }
 
 // =============================================================================
-// SECTION 5: AOE PREVIEW, BATTLE MENUS, GRID RENDERING & INPUT DISPATCH
+// SECTION 5: PERSISTENT 2.5D ENTITY LAYER & GRID RENDERING
 // =============================================================================
 
-function previewAoE(tx, ty, show) {
-    document.querySelectorAll('.aoe-preview').forEach(el => el.classList.remove('aoe-preview'));
-    if (!show) return;
-
-    const offsets = [];
-    const skillId = gameState.currentActiveSkill;
-
-    if (gameState.action === 'magic_cast') {
-        const spell = SPELLS[gameState.spellToCast];
-        if (spell?.type === 'aoe' && !player.skillToggles?.['singularity']) {
-            const r = (player._classKey === 'magus' && player.activeModeIndex === 1) ? 2 : 1;
-            for (let dy = -r; dy <= r; dy++) {
-                for (let dx = -r; dx <= r; dx++) {
-                    if (dx === 0 && dy === 0) continue;
-                    offsets.push({ x: dx, y: dy });
-                }
-            }
-        }
-    } else if (gameState.action === 'skill_target') {
-        if (skillId === 'solar_prominence') {
-            const dx = Math.sign(tx - player.x);
-            const dy = Math.sign(ty - player.y);
-            if (Math.abs(dx) > Math.abs(dy)) offsets.push({ x: 0, y: -1 }, { x: 0, y: 1 });
-            else offsets.push({ x: -1, y: 0 }, { x: 1, y: 0 });
-        } else if (skillId === 'spreadshot' && player.skillToggles?.['barrage'] && player.isSkillActive('longbowmans_volley')) {
-            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) offsets.push({ x: dx, y: dy });
-        } else if (skillId === 'deadly_dance') {
-            const hasCyclone = player.isSkillActive('cyclone_trigger') && player.skillToggles?.['force_switch_blade'];
-            const hasBlood = player.isSkillActive('blood_dance') && (player.statusEffects.buff_crimson_penance || player.statusEffects.buff_sepulchral);
-            if (hasBlood) {
-                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) offsets.push({ x: dx, y: dy });
-                offsets.push({ x: 0, y: -2 }, { x: 0, y: 2 }, { x: -2, y: 0 }, { x: 2, y: 0 });
-            } else if (hasCyclone) {
-                for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) offsets.push({ x: dx, y: dy });
-            } else if (tx === player.x && ty === player.y) {
-                offsets.push({ x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: -1, y: -1 });
-            }
-        } else if (skillId === 'earth_splitter') {
-            const dx = Math.sign(tx - player.x);
-            const dy = Math.sign(ty - player.y);
-            offsets.push({ x: 0, y: 0 });
-            if (Math.abs(dx) > Math.abs(dy)) {
-                offsets.push({ x: dx, y: -1 }, { x: dx, y: 0 }, { x: dx, y: 1 });
-                offsets.push({ x: dx * 2, y: -2 }, { x: dx * 2, y: -1 }, { x: dx * 2, y: 0 }, { x: dx * 2, y: 1 }, { x: dx * 2, y: 2 });
-            } else {
-                offsets.push({ x: -1, y: dy }, { x: 0, y: dy }, { x: 1, y: dy });
-                offsets.push({ x: -2, y: dy * 2 }, { x: -1, y: dy * 2 }, { x: 0, y: dy * 2 }, { x: 1, y: dy * 2 }, { x: 2, y: dy * 2 });
-            }
-        } else if (['impact_tremor', 'heavy_meteoric_charge', 'glacial_ordnance', 'crucible_of_bloom'].includes(skillId)) {
-            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) offsets.push({ x: dx, y: dy });
-            if (skillId !== 'glacial_ordnance' && player.isSkillActive('divine_mining_arts') && player.skillToggles?.['titan_swing']) {
-                offsets.push({ x: 0, y: -2 }, { x: 0, y: 2 }, { x: -2, y: 0 }, { x: 2, y: 0 });
-            }
-        } else if (skillId === 'gale_cannon') {
-            const dx = Math.sign(tx - player.x);
-            const dy = Math.sign(ty - player.y);
-            for (let i = 1; i <= 6; i++) offsets.push({ x: dx * i, y: dy * i });
-        } else if (skillId === 'flash_of_flurry') {
-            offsets.push({ x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 });
-            if (player.isSkillActive('void_flurry')) {
-                offsets.push({ x: 1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: -1, y: -1 });
-            }
-        } else if (skillId === 'hoarfrost_haze' || skillId === 'miasma_of_decay') {
-            const dx = tx - player.x;
-            const dy = ty - player.y;
-            if (Math.abs(dx) >= Math.abs(dy)) {
-                const dirX = dx >= 0 ? 1 : -1;
-                offsets.push({ x: 0, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }, { x: dirX, y: 0 }, { x: dirX, y: 1 }, { x: dirX, y: -1 });
-            } else {
-                const dirY = dy >= 0 ? 1 : -1;
-                offsets.push({ x: 0, y: 0 }, { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: dirY }, { x: 1, y: dirY }, { x: -1, y: dirY });
-            }
-        } else if (skillId === 'michaellas_verdict') {
-            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) offsets.push({ x: dx, y: dy });
-            offsets.push({ x: 0, y: -2 }, { x: 0, y: 2 }, { x: -2, y: 0 }, { x: 2, y: 0 });
-        }
+/**
+ * Computes a stable idle animation phase delay from an entity ID so moving
+ * across tiles never jumps or resets its breathing/hover cycle.
+ */
+function _getEntityPhaseDelay(idStr) {
+    let hash = 0;
+    const str = String(idStr || 'entity');
+    for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) - hash) + str.charCodeAt(i);
+        hash |= 0;
     }
-
-    offsets.forEach(o => {
-        const cell = document.querySelector(`.grid-cell[data-x="${tx + o.x}"][data-y="${ty + o.y}"]`);
-        if (cell) cell.classList.add('aoe-preview');
-    });
-}
-
-function renderStatusIcons() {
-    return '';
+    return -((Math.abs(hash) % 185) / 100).toFixed(2);
 }
 
 /**
- * Helper to compute the effective MP cost of a spell with all active skills,
- * gear discounts, toggles, and debuffs applied.
+ * Reconciles persistent 2.5D entity standees inside `#battle-entity-layer` in place.
+ * Existing entities glide smoothly to new tiles with a parabolic hop, update HP bars
+ * and facing without restarting idle CSS animations, and dying units dissolve cleanly.
  */
-function calculateEffectiveSpellCost(spellKey) {
-    const spellTree = SPELLS[spellKey];
-    const pSpell = player.spells[spellKey];
-    if (!spellTree || !pSpell) return 999;
+function _reconcileBattleEntities(entityLayer, cols, rows) {
+    if (!entityLayer) return;
 
-    const spell = spellTree.tiers[pSpell.tier - 1] || spellTree.tiers[0];
-    let cost = spell.cost;
-    let flatReduction = 0;
+    const desired = [];
+    const playerIsFlying = typeof _isPlayerFlying === 'function' ? _isPlayerFlying() : (player.race === 'Pinionfolk');
 
-    if (player.equippedCatalyst?.effect?.mana_discount) flatReduction += player.equippedCatalyst.effect.mana_discount;
-    if (player.equippedArmor?.effect?.mana_discount) flatReduction += player.equippedArmor.effect.mana_discount;
-    if (player.equippedArmor?.effect?.mana_discount_flat) flatReduction += player.equippedArmor.effect.mana_discount_flat;
+    // 1. Player
+    let pBadges = '';
+    if (player.staticCharge > 0) pBadges += `<span class="coc-mini-badge text-yellow-300 border-yellow-500">⚡${player.staticCharge}</span>`;
+    if (player.statusEffects?.buff_aqueous_aegis) pBadges += `<span class="coc-mini-badge text-cyan-300 border-cyan-500">🫧</span>`;
+    if (player.skillToggles?.['assassins_gambit'] && !player.stealthBrokenThisTurn) pBadges += `<span class="coc-mini-badge text-purple-300 border-purple-500">👻</span>`;
 
-    cost = Math.max(1, cost - flatReduction);
+    desired.push({
+        id: 'player',
+        gx: player.x,
+        gy: player.y,
+        emoji: player.icon || getPlayerEmoji(),
+        isFlying: playerIsFlying,
+        isBoss: false,
+        isProp: false,
+        isEnemy: false,
+        facing: player.facing || 1,
+        hpPct: (player.hp / Math.max(1, player.maxHp)) * 100,
+        barClass: 'player-mini-bar',
+        badgesHtml: pBadges
+    });
 
-    // Percentage MP discounts from Mana Control chain (5% + 10% + 15% = up to 30% off)
-    let pctDiscount = 0;
-    if (player.isSkillActive('mana_control')) pctDiscount += 0.05;
-    if (player.isSkillActive('higher_mana_control')) pctDiscount += 0.10;
-    if (player.isSkillActive('innate_manipulation')) pctDiscount += 0.15;
-    if (pctDiscount > 0) {
-        cost = Math.max(1, Math.floor(cost * (1 - pctDiscount)));
-    }
-
-    if (player.skillToggles) {
-        if (player.skillToggles['mana_overload']) cost = Math.ceil(cost * 2);
-        if (spellTree.type === 'st') {
-            if (player.skillToggles['power_blast']) cost = Math.ceil(cost * 1.50);
-            if (player.skillToggles['aetheric_lance']) cost += 10;
-            if (player.skillToggles['mana_barrage']) cost = Math.ceil(cost * 1.50);
-        }
-        if (spellTree.type === 'aoe') {
-            if (player.isSkillActive('siege_protocol')) cost = Math.ceil(cost * 1.10);
-            if (player.skillToggles['rain_of_ruin']) cost = Math.ceil(cost * 1.50);
-            if (player.skillToggles['singularity']) cost = Math.ceil(cost * 2.0);
-        }
-        if (player.skillToggles['oblivions_hunger'] && spellTree.element === 'void') {
-            cost = Math.ceil(cost * 1.25);
-        }
-    }
-
-    if (player._classKey === 'warlock' && player.signatureAbilityToggleActive) cost = Math.ceil(cost * 1.25);
-    if (player._classKey === 'magus' && player.activeModeIndex > -1) cost = Math.ceil(cost * 1.30);
-    if (player.statusEffects?.magic_dampen) cost = Math.floor(cost * (1 / player.statusEffects.magic_dampen.multiplier));
-
-    return Math.max(1, cost);
-}
-
-function renderBattle(subView = 'main', actionData = null) {
-    if (gameState.battleEnded) return;
-    if (currentEnemies.length === 0 && !['item', 'buff', 'main'].includes(subView)) return;
-
-    if (subView === 'main') {
-        renderBattleGrid();
-        return;
-    }
-
-    // 1. Magic Submenu
-    if (subView === 'magic') {
-        const elementOrder = ['none', 'fire', 'water', 'earth', 'wind', 'lightning', 'nature', 'light', 'void', 'healing'];
-        const typeOrder = ['st', 'aoe', 'support', 'healing'];
-
-        // Include Tome-unlocked Lightning Stake if player carries the Tome
-        const spellKeys = [...Object.keys(player.spells)];
-        if (player.inventory?.items?.['tome_of_lightning_stake'] && !spellKeys.includes('lightning_stake')) {
-            player.spells['lightning_stake'] = { tier: 1 };
-            spellKeys.push('lightning_stake');
-        }
-
-        const sortedKeys = spellKeys.filter(k => SPELLS[k]).sort((a, b) => {
-            const sA = SPELLS[a];
-            const sB = SPELLS[b];
-            const elA = elementOrder.indexOf(sA.element);
-            const elB = elementOrder.indexOf(sB.element);
-            if (elA !== elB) return (elA === -1 ? 99 : elA) - (elB === -1 ? 99 : elB);
-            const tA = typeOrder.indexOf(sA.type);
-            const tB = typeOrder.indexOf(sB.type);
-            if (tA !== tB) return (tA === -1 ? 99 : tA) - (tB === -1 ? 99 : tB);
-            return sA.tiers[0].name.localeCompare(sB.tiers[0].name);
+    // 2. Active Drones
+    if (gameState.activeDrone?.isAlive()) {
+        desired.push({
+            id: 'drone',
+            gx: gameState.activeDrone.x,
+            gy: gameState.activeDrone.y,
+            emoji: '🤖',
+            isFlying: true,
+            isProp: false,
+            isEnemy: false,
+            facing: 1,
+            hpPct: (gameState.activeDrone.hp / Math.max(1, gameState.activeDrone.maxHp)) * 100,
+            barClass: 'ally-hp-bar',
+            badgesHtml: ''
         });
-
-        let spellsHtml = '';
-        let lastElement = null;
-
-        sortedKeys.forEach(key => {
-            const spellTree = SPELLS[key];
-            const spell = spellTree.tiers[(player.spells[key]?.tier || 1) - 1] || spellTree.tiers[0];
-
-            if (spellTree.element !== lastElement) {
-                lastElement = spellTree.element;
-                const headerName = lastElement === 'none' ? 'Null' : capitalize(lastElement);
-                spellsHtml += `<div class="col-span-1 md:col-span-2 text-yellow-300 font-bold text-xs uppercase tracking-wider border-b border-white/10 mt-2 mb-1 py-1 text-center sticky top-1 bg-slate-900/90 backdrop-blur z-10">${headerName}</div>`;
-            }
-
-            const displayCost = calculateEffectiveSpellCost(key);
-            const canCast = player.mp >= displayCost;
-
-            spellsHtml += `<button type="button" onclick="battleAction('magic_select', '${key}')" class="btn btn-magic w-full text-left" ${!canCast ? 'disabled' : ''} onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-                <div class="flex justify-between"><span>${spell.name}</span><span>${displayCost} MP</span></div>
-            </button>`;
+    }
+    if (gameState.npcActiveDrone?.isAlive()) {
+        desired.push({
+            id: 'npc_drone',
+            gx: gameState.npcActiveDrone.x,
+            gy: gameState.npcActiveDrone.y,
+            emoji: '🛸',
+            isFlying: true,
+            isProp: false,
+            isEnemy: false,
+            facing: 1,
+            hpPct: (gameState.npcActiveDrone.hp / Math.max(1, gameState.npcActiveDrone.maxHp)) * 100,
+            barClass: 'ally-hp-bar',
+            badgesHtml: ''
         });
-
-        if (!spellsHtml) spellsHtml = `<p class="col-span-1 md:col-span-2 text-gray-500 text-center italic">No spells learned.</p>`;
-
-        const container = document.createElement('div');
-        container.innerHTML = `<div class="w-full text-center">
-            <h2 class="font-medieval text-3xl mb-4 title-glow">Cast a Spell</h2>
-            <div class="h-80 overflow-y-auto inventory-scrollbar pr-2 mb-4">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${spellsHtml}</div>
-            </div>
-            <button type="button" onclick="renderBattleGrid()" class="btn btn-primary">Back</button>
-        </div>`;
-        render(container);
-        return;
     }
 
-    // 2. Skills & Signature Submenu
-    if (subView === 'skills') {
-        const existingList = document.getElementById('skills-list-scroll');
-        const scrollPos = existingList ? existingList.scrollTop : 0;
-        const mode = player.skillDescriptionMode || 'detailed';
-        const toggleBtnText = mode === 'simple' ? "Show Stats" : "Show Flavor";
-
-        let html = `<div class="w-full text-center h-full flex flex-col relative">
-            <div class="flex justify-between items-center mb-2 flex-shrink-0 w-full px-1 bg-slate-900/50 rounded py-1">
-                <h2 class="font-medieval text-2xl title-glow text-left pl-1">Combat Arts</h2>
-                <button type="button" onclick="event.stopPropagation(); toggleSkillDescMode(false); renderBattle('skills')" class="btn btn-secondary text-[10px] py-0.5 px-2 h-6 whitespace-nowrap z-10">${toggleBtnText}</button>
-            </div>
-            <div id="skills-list-scroll" class="flex-grow overflow-y-auto inventory-scrollbar pr-1 space-y-2 text-left">`;
-
-        // Signature Ability
-        if (player.signatureAbilityData && player.signatureAbilityData.type !== 'passive_action') {
-            const ability = player.signatureAbilityData;
-            let statusText = "";
-            let btnClass = "btn-primary";
-            let isDisabled = false;
-
-            if (ability.type === 'signature') {
-                if (player.signatureAbilityUsed) {
-                    statusText = "<span class='text-gray-500 text-xs uppercase font-bold'>Depleted</span>";
-                    isDisabled = true;
-                    btnClass = "btn-primary opacity-50";
-                } else {
-                    statusText = `<span class='text-blue-300 text-xs font-bold'>${ability.cost} MP</span>`;
-                    if (player.mp < ability.cost) { isDisabled = true; btnClass = "btn-primary opacity-50"; }
-                }
-            } else if (ability.type === 'toggle') {
-                const isActive = player.signatureAbilityToggleActive;
-                statusText = isActive
-                    ? "<span class='text-green-400 text-xs font-bold uppercase'>Active</span>"
-                    : "<span class='text-gray-400 text-xs uppercase'>Inactive</span>";
-                btnClass = isActive ? "btn-item" : "btn-primary";
-                if (player._classKey === 'magus' && ability.modes) {
-                    const modeName = player.activeModeIndex > -1 ? ability.modes[player.activeModeIndex] : "Off";
-                    statusText = `<span class='text-cyan-300 text-xs font-bold'>${modeName}</span>`;
-                    btnClass = player.activeModeIndex > -1 ? "btn-item" : "btn-primary";
-                }
-            }
-
-            html += `<div class="bg-slate-800/80 rounded-lg p-2 border border-blue-900/50 shadow-sm">
-                <div class="flex justify-between items-center mb-1">
-                    <h4 class="font-bold text-cyan-300 text-xs uppercase tracking-wider">Signature</h4>
-                    ${statusText}
-                </div>
-                <button type="button" onclick="battleAction('signature_ability')" class="btn ${btnClass} w-full py-2 mb-1 flex justify-center items-center text-sm" ${isDisabled ? 'disabled' : ''}>${ability.name}</button>
-                <p class="text-[10px] text-gray-400 leading-tight">${ability.description}</p>
-            </div>`;
-        }
-
-        const equippedObjs = (player.equippedSkills || []).map(id => ({ id, data: SKILL_TREE[id] })).filter(s => s.data);
-        const activeSkills = equippedObjs.filter(s => s.data.type === 'active');
-        const toggleSkills = equippedObjs.filter(s => s.data.type === 'toggle');
-        const displayPassives = (player.pinnedPassives || []).map(id => ({ id, data: SKILL_TREE[id] })).filter(s => s.data);
-
-        const renderSkillBtn = ({ id, data }) => {
-            const cost = data.effect?.cost || 0;
-            let btnClass = data.type === 'active' ? "btn-action" : "btn-primary";
-            let statusLabel = cost > 0 ? `${cost} MP` : "";
-            let isDisabled = false;
-
-            const reqCheck = checkSkillRequirements(id);
-            if (!reqCheck.allowed) { isDisabled = true; btnClass += " opacity-50 grayscale"; statusLabel = "REQ"; }
-
-            if (data.type === 'toggle') {
-                const isOn = Boolean(player.skillToggles[data.effect.toggle]);
-                statusLabel = isOn ? "ON" : "OFF";
-                if (isOn) btnClass = "btn-item border-green-500";
-            } else if (player.mp < cost && !isDisabled) {
-                isDisabled = true;
-                btnClass += " opacity-50";
-            }
-
-            return `<button type="button" onclick="battleAction('use_skill', '${id}')" class="btn ${btnClass} flex flex-col justify-center items-center h-14 p-1 text-xs relative overflow-hidden w-full shadow-sm" ${isDisabled ? 'disabled' : ''} onmouseover="showSkillNodeTooltip('${id}', event)" onmouseout="hideSimpleTooltip()">
-                <span class="font-bold leading-tight line-clamp-2 w-full text-center pointer-events-none">${data.name}</span>
-                <span class="text-xs opacity-80 mt-0.5 pointer-events-none">${statusLabel}</span>
-            </button>`;
-        };
-
-        if (activeSkills.length > 0) {
-            html += `<div class="bg-slate-900/40 rounded-lg p-2 mt-2">
-                <h4 class="font-bold text-yellow-300 text-[10px] uppercase tracking-widest mb-1 border-b border-slate-700 pb-0.5">Active Abilities</h4>
-                <div class="grid grid-cols-2 gap-2">${activeSkills.map(renderSkillBtn).join('')}</div>
-            </div>`;
-        }
-        if (toggleSkills.length > 0) {
-            html += `<div class="bg-slate-900/40 rounded-lg p-2 mt-2">
-                <h4 class="font-bold text-purple-300 text-[10px] uppercase tracking-widest mb-1 border-b border-slate-700 pb-0.5">Stances & Toggles</h4>
-                <div class="grid grid-cols-2 gap-2">${toggleSkills.map(renderSkillBtn).join('')}</div>
-            </div>`;
-        }
-
-        if (displayPassives.length > 0) {
-            html += `<div class="bg-slate-900/40 rounded-lg p-2 mt-2 relative">
-                <div class="flex justify-between items-end border-b border-slate-700 pb-0.5 mb-1">
-                    <h4 class="font-bold text-cyan-300 text-[10px] uppercase tracking-widest">Tracked Passives</h4>
-                    <button type="button" onclick="renderBattle('passives_select')" class="text-[9px] text-gray-400 hover:text-white underline">Manage</button>
-                </div>
-                <div class="flex flex-wrap gap-1.5">`;
-            displayPassives.forEach(({ id, data }) => {
-                const ok = checkSkillRequirements(id).allowed;
-                const cls = ok ? "bg-slate-800 text-gray-300 border-slate-600 hover:border-cyan-400 hover:text-white" : "bg-slate-900/50 text-gray-600 border-slate-800";
-                html += `<div class="${cls} border rounded px-2 py-1 text-[10px] cursor-help transition-colors flex items-center gap-1" onmouseover="showSkillNodeTooltip('${id}', event)" onmouseout="hideSimpleTooltip()">
-                    <span class="${ok ? 'text-cyan-400/70' : 'text-gray-700'} text-[8px] uppercase font-bold tracking-wider">[${data.branch || 'Passive'}]</span>
-                    <span>${data.name}</span>
-                </div>`;
-            });
-            html += `</div></div>`;
-        } else {
-            html += `<div class="mt-4 text-center"><button type="button" onclick="renderBattle('passives_select')" class="btn btn-secondary text-xs py-1 px-3">Select Passives to Track</button></div>`;
-        }
-
-        html += `</div>
-            <div class="mt-2 flex-shrink-0 w-full pt-2 border-t border-slate-700/50">
-                <button type="button" onclick="renderBattleGrid()" class="btn btn-primary w-full py-2 text-sm shadow-md">Back to Battle</button>
-            </div></div>`;
-
-        const container = document.createElement('div');
-        container.className = 'w-full h-full max-w-[320px] mx-auto flex flex-col';
-        container.innerHTML = html;
-        render(container);
-        if (existingList) document.getElementById('skills-list-scroll').scrollTop = scrollPos;
-        mainView.classList.remove('p-6');
-        mainView.classList.add('p-2');
-        return;
+    // 3. NPC Ally
+    const ally = player.npcAlly;
+    if (ally && ally.hp > 0 && !ally.isFled && ally.x >= 0 && ally.y >= 0) {
+        desired.push({
+            id: 'ally',
+            gx: ally.x,
+            gy: ally.y,
+            emoji: getNpcAllyEmoji(ally),
+            isFlying: ally.race === 'Pinionfolk',
+            isBoss: false,
+            isProp: false,
+            isEnemy: false,
+            facing: ally.facing || 1,
+            hpPct: (ally.hp / Math.max(1, ally.maxHp)) * 100,
+            barClass: 'ally-hp-bar',
+            badgesHtml: ''
+        });
     }
 
-    // 3. Passive Tracking Selector
-    if (subView === 'passives_select') {
-        const listId = 'passives-list-scroll';
-        const scrollPos = document.getElementById(listId)?.scrollTop || 0;
-        const pinned = player.pinnedPassives || [];
+    // 4. Living Enemies
+    currentEnemies.forEach((enemy, idx) => {
+        if (!enemy || !enemy.isAlive() || enemy.x < 0 || enemy.y < 0) return;
+        if (!enemy.id) enemy.id = `enemy_live_${idx}_${Date.now()}`;
+        let eBadges = '';
+        if (enemy.isMarked || enemy.statusEffects?.bow_mark) eBadges += `<span class="coc-mini-badge text-red-400 border-red-500">🎯</span>`;
+        if (enemy.statusEffects?.frostbite?.stacks) eBadges += `<span class="coc-mini-badge text-cyan-300 border-cyan-500">❄️${enemy.statusEffects.frostbite.stacks}</span>`;
+        if (enemy.statusEffects?.frozen) eBadges += `<span class="coc-mini-badge text-cyan-200 border-cyan-400">🧊</span>`;
+        if (enemy.statusEffects?.shredded?.stacks) eBadges += `<span class="coc-mini-badge text-orange-400 border-orange-500">💔${enemy.statusEffects.shredded.stacks}</span>`;
+        if (enemy.statusEffects?.poisoning?.stacks) eBadges += `<span class="coc-mini-badge text-green-300 border-green-500">🤢${enemy.statusEffects.poisoning.stacks}</span>`;
+        if (enemy.statusEffects?.jolted) eBadges += `<span class="coc-mini-badge text-yellow-300 border-yellow-500">⚡</span>`;
 
-        const allPassives = (player.unlockedSkills || [])
-            .map(id => {
-                const data = SKILL_TREE[id];
-                if (!data || !['passive', 'trigger', 'synergy', 'mastery'].includes(data.type)) return null;
-                const active = checkSkillRequirements(id).allowed;
-                const category = (data.elementReq && data.elementReq !== 'none') ? capitalize(data.elementReq) : (data.branch || 'General');
-                return { id, data, isActive: active, category };
-            })
-            .filter(Boolean)
-            .sort((a, b) => {
-                const ap = pinned.includes(a.id), bp = pinned.includes(b.id);
-                if (ap !== bp) return ap ? -1 : 1;
-                if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-                if (a.category !== b.category) return a.category.localeCompare(b.category);
-                return a.data.name.localeCompare(b.data.name);
-            });
+        desired.push({
+            id: enemy.id,
+            gx: enemy.x,
+            gy: enemy.y,
+            emoji: enemy.speciesData?.emoji || '👾',
+            isFlying: enemy.movement?.type === 'flying',
+            isBoss: Boolean(enemy.isBoss),
+            isProp: false,
+            isEnemy: true,
+            facing: enemy.facing || -1,
+            hpPct: (enemy.hp / Math.max(1, enemy.maxHp)) * 100,
+            barClass: 'enemy-hp-bar',
+            badgesHtml: eBadges
+        });
+    });
 
-        let listHtml = allPassives.length === 0
-            ? `<p class="text-gray-500 italic text-center mt-10">You haven't learned any passives yet.</p>`
-            : allPassives.map(s => {
-                const isPinned = pinned.includes(s.id);
-                const border = isPinned ? "border-green-500 bg-slate-800" : (s.isActive ? "border-slate-600 bg-slate-900/60" : "border-slate-800 bg-slate-900/30 opacity-60");
-                const txt = isPinned ? "text-white" : (s.isActive ? "text-gray-300" : "text-gray-600");
-                const dot = s.isActive ? "<span class='text-green-400 text-[10px]'>●</span>" : "<span class='text-red-900 text-[10px]'>●</span>";
-                return `<button type="button" onclick="togglePassivePin('${s.id}')" class="w-full flex items-center justify-between p-2 rounded border ${border} transition-all hover:bg-slate-800 mb-1">
-                    <div class="flex flex-col items-start">
-                        <span class="${txt} font-bold text-xs text-left leading-tight">${s.data.name}</span>
-                        <span class="text-[9px] text-gray-400 uppercase tracking-wider flex items-center gap-1 mt-0.5">${dot} ${s.category}</span>
+    // 5. Upright Props (Obstacles, Totems, Minions, Structures — skip if occupied by a combatant)
+    const combatantTiles = new Set(desired.map(d => `${d.gx},${d.gy}`));
+    (gameState.gridObjects || []).forEach((obj, idx) => {
+        if (!obj || !['obstacle', 'totem', 'minion', 'structure'].includes(obj.type)) return;
+        if (combatantTiles.has(`${obj.x},${obj.y}`)) return;
+        if (!obj._uid) obj._uid = `prop_${obj.type}_${obj.x}_${obj.y}_${idx}`;
+
+        desired.push({
+            id: obj._uid,
+            gx: obj.x,
+            gy: obj.y,
+            emoji: obj.emoji || '🪨',
+            isFlying: obj.subtype === 'spritefire',
+            isBoss: false,
+            isProp: obj.type !== 'minion',
+            isEnemy: false,
+            facing: 1,
+            hpPct: null,
+            barClass: 'ally-hp-bar',
+            badgesHtml: ''
+        });
+    });
+
+    const desiredIds = new Set(desired.map(d => d.id));
+    const reducedMotion = typeof _prefersReducedMotion === 'function' && _prefersReducedMotion();
+
+    // Remove or dissolve entities no longer present
+    Array.from(entityLayer.children).forEach(slot => {
+        const id = slot.dataset.entityId;
+        if (!desiredIds.has(id) && !slot.classList.contains('coc-entity-dying')) {
+            if (slot.dataset.isProp === 'true' || reducedMotion) {
+                slot.remove();
+            } else {
+                slot.classList.add('coc-entity-dying');
+                setTimeout(() => { if (slot.parentNode) slot.remove(); }, 430);
+            }
+        }
+    });
+
+    // Create or smoothly update each desired entity
+    desired.forEach(item => {
+        let slot = entityLayer.querySelector(`.coc-entity-slot[data-entity-id="${CSS.escape(item.id)}"]:not(.coc-entity-dying)`);
+        const isNew = !slot;
+
+        if (isNew) {
+            const phaseDelay = _getEntityPhaseDelay(item.id);
+            slot = document.createElement('div');
+            slot.className = 'coc-entity-slot coc-no-pos-transition';
+            slot.dataset.entityId = item.id;
+            slot.dataset.gx = String(item.gx);
+            slot.dataset.gy = String(item.gy);
+            slot.dataset.isProp = String(Boolean(item.isProp));
+            slot.style.setProperty('--gx', String(item.gx));
+            slot.style.setProperty('--gy', String(item.gy));
+            slot.style.zIndex = String(20 + item.gy * 2 + (item.isProp ? 0 : 1));
+
+            const shadowIdleCls = (!item.isProp && !item.isFlying) ? ' coc-shadow-idle' : '';
+            const shadowCls = `coc-ground-shadow${shadowIdleCls}${item.isFlying ? ' coc-shadow-flying' : ''}${item.isBoss ? ' coc-shadow-boss' : ''}`;
+            const standeeCls = `coc-standee${item.isFlying ? ' coc-flying' : ''}${item.isBoss ? ' coc-boss-standee' : ''}${item.isProp ? ' coc-prop-standee' : ''}`;
+            const bodyIdleCls = item.isProp ? '' : `coc-entity-idle${item.isEnemy ? ' coc-idle-enemy' : ''}`;
+            const barHtml = item.hpPct !== null
+                ? `<div class="coc-overhead-bar"><div class="${item.barClass}" style="width: ${Math.max(0, Math.min(100, item.hpPct))}%"></div></div>`
+                : '';
+
+            slot.innerHTML = `
+                <div class="${shadowCls}" style="animation-delay:${phaseDelay}s"></div>
+                <div class="${standeeCls}" data-entity-id="${item.id}" data-gx="${item.gx}" data-gy="${item.gy}">
+                    <div class="coc-standee-motion">
+                        <div class="coc-badge-row">${item.badgesHtml}</div>
+                        ${barHtml}
+                        <div class="coc-entity-body ${bodyIdleCls}" style="animation-delay:${phaseDelay}s">
+                            <span class="coc-entity-flip${item.facing < 0 ? ' coc-facing-left' : ''}">${item.emoji}</span>
+                        </div>
                     </div>
-                    <div class="${isPinned ? 'text-green-400' : 'text-slate-700'} text-lg font-bold ml-2">${isPinned ? '✓' : '+'}</div>
-                </button>`;
-            }).join('');
+                </div>`;
+            entityLayer.appendChild(slot);
 
-        const container = document.createElement('div');
-        container.className = 'w-full h-full max-w-[320px] mx-auto flex flex-col';
-        container.innerHTML = `<div class="w-full text-center h-full flex flex-col">
-            <h2 class="font-medieval text-2xl mb-2 title-glow">Manage Display</h2>
-            <p class="text-xs text-gray-400 mb-2 px-2">Select passives to display in Battle UI.</p>
-            <div id="${listId}" class="flex-grow overflow-y-auto inventory-scrollbar pr-1 space-y-1 text-left">${listHtml}</div>
-            <div class="mt-2 flex-shrink-0 w-full pt-2 border-t border-slate-700/50">
-                <button type="button" onclick="renderBattle('skills')" class="btn btn-primary w-full py-2 text-sm shadow-md">Done</button>
-            </div></div>`;
-        render(container);
-        const newList = document.getElementById(listId);
-        if (newList) newList.scrollTop = scrollPos;
-        return;
-    }
-
-    // 4. Item Submenu
-    if (subView === 'item') {
-        const typeOrder = ['healing', 'mana_restore', 'buff', 'cleanse', 'cleanse_specific', 'debuff_apply', 'debuff_special', 'trap', 'enchant', 'experimental'];
-        const typeMap = {
-            healing: 'Healing Potions', mana_restore: 'Mana Potions', buff: 'Buff Items',
-            cleanse: 'Cleansing Items', cleanse_specific: 'Antidotes/Needles',
-            debuff_apply: 'Throwables (Debuff)', debuff_special: 'Throwables (Special)',
-            trap: 'Traps', enchant: 'Essences', experimental: 'Mysterious Concoctions'
-        };
-
-        const usableItems = Object.keys(player.inventory.items)
-            .filter(k => ITEMS[k] && typeOrder.includes(ITEMS[k].type) && player.inventory.items[k] > 0)
-            .map(key => ({ key, details: ITEMS[key] }))
-            .sort((a, b) => {
-                const diff = typeOrder.indexOf(a.details.type) - typeOrder.indexOf(b.details.type);
-                return diff !== 0 ? diff : a.details.name.localeCompare(b.details.name);
+            // Re-enable smooth glide transitions after initial placement frame
+            requestAnimationFrame(() => {
+                slot.classList.remove('coc-no-pos-transition');
             });
+            return;
+        }
 
-        let itemsHtml = '';
-        let currentType = '';
-        usableItems.forEach(({ key, details }) => {
-            if (details.type !== currentType) {
-                currentType = details.type;
-                itemsHtml += `<h4 class="font-semibold text-yellow-300 text-xs uppercase tracking-wider pt-2 col-span-1 md:col-span-2">${typeMap[currentType] || capitalize(currentType)}</h4>`;
+        // Existing entity: update ONLY what actually changed (never touches idle animations!)
+        const prevGx = Number(slot.dataset.gx);
+        const prevGy = Number(slot.dataset.gy);
+        const moved = prevGx !== item.gx || prevGy !== item.gy;
+
+        if (moved) {
+            const tileDist = Math.hypot(item.gx - prevGx, item.gy - prevGy);
+            slot.dataset.gx = String(item.gx);
+            slot.dataset.gy = String(item.gy);
+            slot.style.setProperty('--gx', String(item.gx));
+            slot.style.setProperty('--gy', String(item.gy));
+            slot.style.zIndex = String(20 + item.gy * 2 + (item.isProp ? 0 : 1));
+
+            const standee = slot.querySelector('.coc-standee');
+            if (standee) {
+                standee.dataset.gx = String(item.gx);
+                standee.dataset.gy = String(item.gy);
             }
-            itemsHtml += `<button type="button" onclick="battleAction('item_select', { itemKey: '${key}' })" class="btn btn-item w-full text-left" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-                <div class="flex justify-between"><span>${details.name}</span><span>x${player.inventory.items[key]}</span></div>
-            </button>`;
-        });
 
-        if (!itemsHtml) itemsHtml = `<p class="text-gray-400 text-center col-span-1 md:col-span-2">You have no usable items.</p>`;
+            // Parabolic vertical hop arc while CSS left/top glides smoothly across the grid
+            if (!reducedMotion && !item.isProp) {
+                const motion = slot.querySelector('.coc-standee-motion');
+                if (motion) {
+                    const hopPx = item.isFlying ? 8 : Math.min(28, 12 + tileDist * 6);
+                    motion.animate([
+                        { transform: 'translateY(0px) scale(0.95, 1.06)' },
+                        { transform: `translateY(${-hopPx}px) scale(1.05, 0.95)`, offset: 0.48 },
+                        { transform: 'translateY(2px) scale(1.10, 0.88)', offset: 0.86 },
+                        { transform: 'translateY(0px) scale(1, 1)' }
+                    ], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+                }
+                if (!item.isFlying && typeof spawnDustPuff === 'function') {
+                    const pt = typeof _getStandeeScreenPoint === 'function' ? _getStandeeScreenPoint(item.gx, item.gy, item.id) : null;
+                    if (pt) spawnDustPuff(pt.x, pt.y + 12);
+                }
+            }
+        }
 
-        const container = document.createElement('div');
-        container.innerHTML = `<div class="w-full text-center">
-            <h2 class="font-medieval text-3xl mb-4 title-glow">Use Item</h2>
-            <div class="h-80 overflow-y-auto inventory-scrollbar pr-2 mb-4">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${itemsHtml}</div>
-            </div>
-            <button type="button" onclick="renderBattleGrid()" class="btn btn-primary">Back</button>
-        </div>`;
-        render(container);
-    }
+        // Update HP bar smoothly in place (CSS transition glides width!)
+        if (item.hpPct !== null) {
+            const bar = slot.querySelector(`.${item.barClass}`);
+            const targetW = `${Math.max(0, Math.min(100, item.hpPct))}%`;
+            if (bar && bar.style.width !== targetW) {
+                bar.style.width = targetW;
+            }
+        }
+
+        // Update status badges only when changed
+        const badgeRow = slot.querySelector('.coc-badge-row');
+        if (badgeRow && badgeRow.innerHTML !== item.badgesHtml) {
+            badgeRow.innerHTML = item.badgesHtml;
+        }
+
+        // Update facing flip & emoji only when changed
+        const flipEl = slot.querySelector('.coc-entity-flip');
+        if (flipEl) {
+            flipEl.classList.toggle('coc-facing-left', item.facing < 0);
+            if (flipEl.textContent !== item.emoji) flipEl.textContent = item.emoji;
+        }
+
+        // Update flying state if toggled mid-battle (e.g., Zephyr's Ascension / Living Cloud)
+        const standeeEl = slot.querySelector('.coc-standee');
+        const shadowEl = slot.querySelector('.coc-ground-shadow');
+        if (standeeEl) standeeEl.classList.toggle('coc-flying', Boolean(item.isFlying));
+        if (shadowEl) {
+            shadowEl.classList.toggle('coc-shadow-flying', Boolean(item.isFlying));
+            shadowEl.classList.toggle('coc-shadow-idle', !item.isProp && !item.isFlying);
+        }
+    });
 }
 
 function renderBattleGrid(highlightTargets = false, highlightType = 'magic') {
     if (!gameState.gridLayout || gameState.gridWidth <= 0) return;
 
     try {
-        const template = document.getElementById('template-battle').content.cloneNode(true);
-        const rootDiv = template.querySelector('div');
-        if (rootDiv) rootDiv.className = 'w-full h-full flex flex-col justify-center items-center py-2 gap-4 overflow-hidden';
-
-        const gridContainer = template.getElementById('battle-grid');
-        gridContainer.innerHTML = '';
-
         const cols = gameState.gridWidth;
         const rows = gameState.gridHeight;
-        const ratio = cols / rows;
 
-        gridContainer.className = 'grid gap-1 mx-auto content-center justify-center transition-all duration-300 flex-shrink-0';
-        gridContainer.style.maxHeight = '55vh';
-        gridContainer.style.maxWidth = '95%';
-        gridContainer.style.aspectRatio = `${cols} / ${rows}`;
-        if (rows >= cols) {
-            gridContainer.style.height = '55vh';
-            gridContainer.style.width = `calc(55vh * ${ratio})`;
-        } else {
-            gridContainer.style.width = '100%';
-            gridContainer.style.height = 'auto';
+        // 1. Determine Camera Perspective & Biome Arena Theme
+        let cameraMode = gameState.battleCameraMode;
+        if (!cameraMode) {
+            try { cameraMode = localStorage.getItem('cocBattleCameraMode'); } catch (e) {}
+            if (!['2.5d', 'iso', '2d'].includes(cameraMode)) cameraMode = '2.5d';
+            gameState.battleCameraMode = cameraMode;
         }
-        gridContainer.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-        gridContainer.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+        const activeTheme = gameState.isDungeon
+            ? (gameState.currentDungeon || 'olympus_mons')
+            : (preTrainingState !== null ? 'town' : (BIOMES[gameState.currentBiome]?.theme || 'default'));
 
-        const addInfoListeners = (element, entity, showFn) => {
-            element.addEventListener('click', (e) => { if (!gameState.action) showFn(entity, e); });
-            if (window.matchMedia('(pointer: fine)').matches) {
-                element.addEventListener('mouseenter', (e) => { if (!gameState.action) showFn(entity, e); });
-                element.addEventListener('mouseleave', () => { if (typeof hideTooltip === 'function') hideTooltip(); });
+        // 2. Reuse Existing Persistent Battle Stage If Already Mounted (Eliminates Animation Reset!)
+        let stage = document.getElementById('battle-stage');
+        let gridContainer = document.getElementById('battle-grid');
+        let entityLayer = document.getElementById('battle-entity-layer');
+        const isReusingStage = Boolean(
+            stage &&
+            gridContainer &&
+            entityLayer &&
+            mainView &&
+            mainView.contains(stage) &&
+            Number(gridContainer.dataset.cols) === cols &&
+            Number(gridContainer.dataset.rows) === rows
+        );
+
+        if (!isReusingStage) {
+            const template = document.getElementById('template-battle').content.cloneNode(true);
+            stage = template.getElementById('battle-stage');
+            gridContainer = template.getElementById('battle-grid');
+            const ambientContainer = template.getElementById('battle-ambient-fx');
+            gridContainer.innerHTML = '';
+
+            if (stage) {
+                stage.setAttribute('data-camera', cameraMode);
+                stage.classList.add(`arena-${activeTheme}`);
+                stage.querySelectorAll('.camera-mode-btn[data-cam]').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.cam === cameraMode);
+                });
+                const vfxEnabled = !(typeof _prefersReducedMotion === 'function' && _prefersReducedMotion());
+                document.body.classList.toggle('coc-vfx-off', !vfxEnabled);
+                const vfxBtn = stage.querySelector('#battle-vfx-toggle-btn');
+                if (vfxBtn) vfxBtn.classList.toggle('active', vfxEnabled);
             }
-        };
 
-        // Pre-calculate Highlight Sets
+            // Ambient Arena Particles (created once per battle mount so they drift continuously)
+            if (ambientContainer && !(typeof _prefersReducedMotion === 'function' && _prefersReducedMotion())) {
+                const moteColors = {
+                    forest: '#86efac', volcano: '#fb923c', olympus_mons: '#fde047',
+                    necropolis: '#c084fc', void: '#a855f7', cave: '#fcd34d',
+                    mountain: '#e0f2fe', town: '#fde68a', default: '#dbeafe'
+                };
+                const moteColor = moteColors[activeTheme] || '#dbeafe';
+                let motesHtml = '';
+                for (let m = 0; m < 8; m++) {
+                    const left = 6 + ((m * 13) % 88);
+                    const size = 3 + (m % 3) * 1.5;
+                    const dur = 4.5 + (m % 4) * 1.4;
+                    const delay = -(m * 0.9);
+                    motesHtml += `<span class="coc-ambient-mote" style="left:${left}%; top:${(m % 3) * 8}%; width:${size}px; height:${size}px; background:${moteColor}; box-shadow: 0 0 8px ${moteColor}; animation-duration:${dur}s; animation-delay:${delay}s;"></span>`;
+                }
+                ambientContainer.innerHTML = motesHtml;
+            }
+
+            gridContainer.className = 'grid gap-1 mx-auto content-center justify-center flex-shrink-0';
+            gridContainer.dataset.cols = String(cols);
+            gridContainer.dataset.rows = String(rows);
+            gridContainer.style.setProperty('--grid-cols', String(cols));
+            gridContainer.style.setProperty('--grid-rows', String(rows));
+            gridContainer.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+            gridContainer.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+
+            const hasFinePointer = window.matchMedia('(pointer: fine)').matches;
+
+            // Create persistent grid cells once with dynamic event handlers
+            for (let y = 0; y < rows; y++) {
+                for (let x = 0; x < cols; x++) {
+                    const cell = document.createElement('div');
+                    cell.dataset.x = String(x);
+                    cell.dataset.y = String(y);
+
+                    if (gameState.gridLayout[y * cols + x] === 1) {
+                        cell.className = `w-full h-full relative grid-cell flex items-center justify-center${(x + y) % 2 === 1 ? ' tile-alt' : ''}`;
+
+                        cell.addEventListener('click', (e) => {
+                            if (!gameState.action) {
+                                if (player.x === x && player.y === y) showPlayerInfo(player, e);
+                                else {
+                                    const en = currentEnemies.find(en => en && en.x === x && en.y === y && en.isAlive());
+                                    const al = player.npcAlly;
+                                    if (en) showEnemyInfo(en, e);
+                                    else if (al && al.hp > 0 && !al.isFled && al.x === x && al.y === y) showAllyInfo(al, e);
+                                }
+                            }
+                            handleCellClick(x, y);
+                        });
+                    } else {
+                        cell.className = 'w-full h-full relative grid-cell-empty';
+                    }
+                    gridContainer.appendChild(cell);
+                }
+            }
+
+            // Delegated hover tracking on #battle-grid prevents rapid 3D/ISO flicker
+            if (hasFinePointer) {
+                let hoveredCellEl = null;
+                let hoveredKey = null;
+
+                const clearGridHover = () => {
+                    if (hoveredCellEl) {
+                        hoveredCellEl.classList.remove('coc-tile-hover');
+                        hoveredCellEl = null;
+                    }
+                    if (hoveredKey !== null) {
+                        hoveredKey = null;
+                        if (gameState.action === 'magic_cast' || gameState.action === 'skill_target') {
+                            previewAoE(0, 0, false);
+                        } else if (typeof hideTooltip === 'function') {
+                            hideTooltip();
+                        }
+                    }
+                };
+
+                gridContainer.addEventListener('pointermove', (e) => {
+                    if (e.pointerType !== 'mouse') return;
+                    const cell = e.target.closest('.grid-cell');
+                    if (!cell || !gridContainer.contains(cell)) {
+                        clearGridHover();
+                        return;
+                    }
+
+                    const cx = Number(cell.dataset.x);
+                    const cy = Number(cell.dataset.y);
+                    const nextKey = `${cx},${cy}`;
+                    if (nextKey === hoveredKey) return;
+
+                    if (hoveredCellEl) hoveredCellEl.classList.remove('coc-tile-hover');
+                    hoveredCellEl = cell;
+                    hoveredCellEl.classList.add('coc-tile-hover');
+                    hoveredKey = nextKey;
+
+                    if (gameState.action === 'magic_cast' || gameState.action === 'skill_target') {
+                        previewAoE(cx, cy, true);
+                    } else if (!gameState.action) {
+                        if (player.x === cx && player.y === cy) showPlayerInfo(player, e);
+                        else {
+                            const en = currentEnemies.find(en => en && en.x === cx && en.y === cy && en.isAlive());
+                            const al = player.npcAlly;
+                            if (en) showEnemyInfo(en, e);
+                            else if (al && al.hp > 0 && !al.isFled && al.x === cx && al.y === cy) showAllyInfo(al, e);
+                            else if (typeof hideTooltip === 'function') hideTooltip();
+                        }
+                    }
+                });
+
+                gridContainer.addEventListener('pointerleave', clearGridHover);
+            }
+
+            // Append Persistent Entity Layer as the final child of #battle-grid
+            entityLayer = document.createElement('div');
+            entityLayer.id = 'battle-entity-layer';
+            gridContainer.appendChild(entityLayer);
+
+            renderBattleActions(template);
+            render(template);
+            mainView.classList.remove('p-6', 'p-4', 'overflow-y-auto');
+            mainView.classList.add('p-1.5', 'overflow-hidden');
+
+            // Refresh live DOM references post-mount
+            stage = document.getElementById('battle-stage');
+            gridContainer = document.getElementById('battle-grid');
+            entityLayer = document.getElementById('battle-entity-layer');
+
+            fitBattleGridToStage();
+            if (typeof applyBattlefieldTransform === 'function') applyBattlefieldTransform(false);
+            if (typeof initBattleStageZoomPan === 'function') initBattleStageZoomPan();
+        } else {
+            // Reusing mounted stage: update action buttons only if mode changed
+            renderBattleActions(document);
+        }
+
+        // 3. Pre-calculate Highlight Sets
         const attackableSet = new Set();
         const magicTargetSet = new Set();
         const itemTargetSet = new Set();
@@ -1639,7 +1727,7 @@ function renderBattleGrid(highlightTargets = false, highlightType = 'magic') {
                 const maxMove = player.getMovementSpeed();
                 const reachable = findReachableCells({ x: player.x, y: player.y }, maxMove);
                 reachable.forEach(c => walkableSet.add(`${c.x},${c.y}`));
-                walkableSet.add(`${player.x},${player.y}`); // Allow Hold Position
+                walkableSet.add(`${player.x},${player.y}`);
             } else {
                 for (let y = 0; y < rows; y++) {
                     for (let x = 0; x < cols; x++) {
@@ -1689,116 +1777,87 @@ function renderBattleGrid(highlightTargets = false, highlightType = 'magic') {
             }
         }
 
-        // Render Cells
-        const renderEmoji = (emoji, isUnit = false) =>
-            `<div class="text-2xl leading-none filter drop-shadow-md select-none z-20 relative ${isUnit ? 'coc-entity-idle' : ''}">${emoji}</div>`;
-
+        // 4. Reconcile Floor Tile Highlights, Auras & Ground Traps In-Place
+        const ally = player.npcAlly;
         for (let y = 0; y < rows; y++) {
             for (let x = 0; x < cols; x++) {
-                const cell = document.createElement('div');
-                cell.className = 'w-full h-full relative';
-                cell.dataset.x = x;
-                cell.dataset.y = y;
+                if (gameState.gridLayout[y * cols + x] !== 1) continue;
+                const cell = gridContainer.children[y * cols + x];
+                if (!cell || !cell.classList.contains('grid-cell')) continue;
 
-                if (gameState.gridLayout[y * cols + x] === 1) {
-                    cell.classList.add('grid-cell', 'flex', 'items-center', 'justify-center');
-                    const key = `${x},${y}`;
+                const key = `${x},${y}`;
+                const isPlayerTile = player.x === x && player.y === y;
+                const isDroneTile = (gameState.activeDrone?.isAlive() && gameState.activeDrone.x === x && gameState.activeDrone.y === y) ||
+                                    (gameState.npcActiveDrone?.isAlive() && gameState.npcActiveDrone.x === x && gameState.npcActiveDrone.y === y);
+                const enemy = !isPlayerTile && !isDroneTile ? currentEnemies.find(e => e && e.x === x && e.y === y && e.isAlive()) : null;
+                const isAllyTile = !isPlayerTile && !isDroneTile && !enemy && Boolean(ally && ally.hp > 0 && !ally.isFled && ally.x === x && ally.y === y);
+                const hasCombatant = isPlayerTile || isDroneTile || Boolean(enemy) || isAllyTile;
 
-                    if (attackableSet.has(key) || groundItemTargetSet.has(key)) cell.classList.add('attackable');
-                    if (magicTargetSet.has(key)) cell.classList.add('magic-attackable');
-                    if (itemTargetSet.has(key)) cell.classList.add('item-attackable');
-                    if (healTargetSet.has(key)) cell.classList.add('item-targetable-ally');
-                    if (walkableSet.has(key)) cell.classList.add('walkable');
+                const gridObject = gameState.gridObjects.find(o => o && o.x === x && o.y === y);
+                const hasTempObs = Boolean(gameState.tempObstacles?.some(obs => obs.x === x && obs.y === y));
+                const hasTempHaz = Boolean(gameState.tempHazards?.some(haz => haz.x === x && haz.y === y));
 
-                    if (gameState.action === 'magic_cast' || gameState.action === 'skill_target') {
-                        cell.onmouseenter = () => previewAoE(x, y, true);
-                        cell.onmouseleave = () => previewAoE(x, y, false);
-                    }
+                // Toggle highlight & occupancy classes in place (zero CSS animation restarts)
+                cell.classList.toggle('attackable', attackableSet.has(key) || groundItemTargetSet.has(key));
+                cell.classList.toggle('magic-attackable', magicTargetSet.has(key));
+                cell.classList.toggle('item-attackable', itemTargetSet.has(key));
+                cell.classList.toggle('item-targetable-ally', healTargetSet.has(key));
+                cell.classList.toggle('walkable', walkableSet.has(key));
+                cell.classList.toggle('player', isPlayerTile);
+                cell.classList.toggle('enemy', Boolean(enemy));
+                cell.classList.toggle('ally', isDroneTile || isAllyTile);
+                cell.classList.toggle('coc-boss-aura', Boolean(enemy?.isBoss));
+                cell.classList.toggle('unstable-fire', Boolean(gridObject?.subtype === 'unstable_fire'));
+                cell.classList.toggle('obstacle', Boolean(!hasCombatant && gridObject?.type === 'obstacle'));
+                cell.classList.toggle('terrain', Boolean(!hasCombatant && gridObject?.type === 'terrain'));
+                cell.classList.toggle('totem', Boolean(!hasCombatant && gridObject?.type === 'totem'));
+                cell.classList.toggle('bg-red-950', hasTempObs);
+                cell.classList.toggle('border-orange-500', hasTempObs);
+                cell.classList.toggle('bg-yellow-900/40', hasTempHaz);
+                cell.classList.toggle('border-yellow-400', hasTempHaz);
+                cell.classList.toggle('border-dashed', hasTempHaz);
 
-                    let entityHtml = '';
-                    let objectHtml = '';
-                    let trapHtml = '';
-
-                    if (gameState.tempObstacles?.some(obs => obs.x === x && obs.y === y)) {
-                        cell.classList.add('bg-red-950', 'border-orange-500', 'border', 'animate-pulse');
-                        trapHtml += '<div class="absolute inset-0 flex items-center justify-center text-2xl opacity-60 pointer-events-none z-10">🔥</div>';
-                    }
-                    if (gameState.tempHazards?.some(haz => haz.x === x && haz.y === y)) {
-                        cell.classList.add('bg-yellow-900/40', 'border-yellow-400', 'border-2', 'border-dashed', 'animate-pulse');
-                    }
-
-                    // Entities
-                    if (player.x === x && player.y === y) {
-                        cell.classList.add('player');
-                        entityHtml = renderEmoji(player.icon || getPlayerEmoji(), true);
-                        if (player.tileColor) {
-                            cell.style.backgroundColor = player.tileColor;
-                            cell.style.boxShadow = `0 0 10px ${player.tileColor}`;
-                            cell.style.borderColor = "rgba(255,255,255,0.5)";
-                        }
-                        if (player.staticCharge > 0) {
-                            entityHtml += `<div class="absolute top-[-5px] right-[-5px] text-[10px] font-bold text-yellow-300 bg-black/80 px-1 rounded z-30 border border-yellow-500">⚡${player.staticCharge}</div>`;
-                        }
-                        addInfoListeners(cell, player, showPlayerInfo);
-                    } else if (gameState.activeDrone?.isAlive() && gameState.activeDrone.x === x && gameState.activeDrone.y === y) {
-                        cell.classList.add('ally');
-                        entityHtml = renderEmoji('🤖', true);
-                    } else if (gameState.npcActiveDrone?.isAlive() && gameState.npcActiveDrone.x === x && gameState.npcActiveDrone.y === y) {
-                        cell.classList.add('ally');
-                        entityHtml = renderEmoji('🛸', true);
-                    } else {
-                        const enemy = currentEnemies.find(e => e && e.x === x && e.y === y && e.isAlive());
-                        const ally = player.npcAlly;
-                        if (enemy) {
-                            cell.classList.add('enemy');
-                            if (enemy.isBoss) cell.classList.add('coc-boss-aura');
-                            let stackHtml = '';
-                            if (enemy.statusEffects?.frostbite?.stacks) stackHtml += `<div class="absolute top-[-4px] left-[-4px] text-[10px] font-bold text-cyan-300 bg-black/80 px-1 rounded z-30 border border-cyan-500">❄️${enemy.statusEffects.frostbite.stacks}</div>`;
-                            if (enemy.statusEffects?.shredded?.stacks) stackHtml += `<div class="absolute bottom-[16px] left-[-4px] text-[10px] font-bold text-orange-400 bg-black/80 px-1 rounded z-30 border border-orange-500">💔${enemy.statusEffects.shredded.stacks}</div>`;
-                            if (enemy.statusEffects?.poisoning?.stacks) stackHtml += `<div class="absolute top-[-4px] right-[-4px] text-[10px] font-bold text-green-300 bg-black/80 px-1 rounded z-30 border border-green-500">🤢${enemy.statusEffects.poisoning.stacks}</div>`;
-                            const mark = (enemy.isMarked || enemy.statusEffects?.bow_mark) ? '<span class="absolute top-0 right-1 text-red-500 font-bold text-lg z-20">🎯</span>' : '';
-                            entityHtml = `${stackHtml}${mark}<div class="enemy-emoji">${renderEmoji(enemy.speciesData?.emoji || '👾', true)}</div><div class="enemy-hp-bar-bg z-20"><div class="enemy-hp-bar" style="width: ${(enemy.hp / Math.max(1, enemy.maxHp)) * 100}%"></div></div>`;
-                            addInfoListeners(cell, enemy, showEnemyInfo);
-                        } else if (ally && ally.hp > 0 && !ally.isFled && ally.x === x && ally.y === y) {
-                            cell.classList.add('ally');
-                            entityHtml = `<div class="ally-emoji coc-entity-idle">${getNpcAllyEmoji(ally)}</div><div class="ally-hp-bar-bg z-20"><div class="ally-hp-bar" style="width: ${(ally.hp / Math.max(1, ally.maxHp)) * 100}%"></div></div>`;
-                            addInfoListeners(cell, ally, showAllyInfo);
-                        }
-                    }
-
-                    // Grid Objects & Hazards
-                    const gridObject = gameState.gridObjects.find(o => o && o.x === x && o.y === y);
-                    if (gridObject) {
-                        if (gridObject.type === 'trap' || gridObject.type === 'hazard') {
-                            if (gridObject.subtype === 'unstable_fire') cell.classList.add('unstable-fire');
-                            if (gridObject.subtype === 'magma') cell.style.backgroundColor = 'rgba(200, 50, 0, 0.4)';
-                            trapHtml = `<div class="absolute inset-0 flex items-center justify-center text-xl opacity-85 pointer-events-none z-10">${gridObject.emoji || '⚠️'}</div>`;
-                        } else if (['obstacle', 'terrain', 'totem', 'minion', 'structure'].includes(gridObject.type)) {
-                            if (entityHtml) {
-                                objectHtml = `<div class="absolute bottom-0 right-0 text-sm opacity-60 z-10 pointer-events-none grayscale">${renderEmoji(gridObject.emoji || 'O')}</div>`;
-                            } else {
-                                if (gridObject.subtype === 'spritefire') cell.style.boxShadow = "inset 0 0 15px rgba(255, 100, 0, 0.3)";
-                                else cell.classList.add(gridObject.type);
-                                objectHtml = renderEmoji(gridObject.emoji || 'O');
-                            }
-                        } else if (gridObject.type === 'portal') {
-                            trapHtml = `<div class="absolute inset-0 flex items-center justify-center text-3xl z-10 pointer-events-none filter drop-shadow-[0_0_8px_rgba(168,85,247,1)] animate-pulse">${gridObject.emoji || '🌀'}</div>`;
-                        }
-                    }
-
-                    cell.innerHTML = trapHtml + objectHtml + entityHtml;
-                    cell.addEventListener('click', () => handleCellClick(x, y));
+                // Custom tile accents (player tileColor, magma pool, spritefire glow)
+                if (isPlayerTile && player.tileColor) {
+                    cell.style.boxShadow = `inset 0 0 18px ${player.tileColor}, 0 0 8px ${player.tileColor}`;
+                    cell.style.borderColor = player.tileColor;
+                } else if (!hasCombatant && gridObject?.subtype === 'spritefire') {
+                    cell.style.boxShadow = 'inset 0 0 15px rgba(255, 100, 0, 0.45)';
+                    cell.style.borderColor = '';
                 } else {
-                    cell.classList.add('grid-cell-empty');
+                    cell.style.boxShadow = '';
+                    cell.style.borderColor = '';
                 }
-                gridContainer.appendChild(cell);
+                cell.style.background = gridObject?.subtype === 'magma'
+                    ? 'radial-gradient(circle, rgba(234,88,12,0.75) 0%, rgba(124,45,18,0.6) 100%)'
+                    : '';
+
+                // Floor overlay HTML (only updated if changed!)
+                let floorHtml = '';
+                if (hasTempObs) {
+                    floorHtml += '<div class="absolute inset-0 flex items-center justify-center text-2xl opacity-75 pointer-events-none z-10">🔥</div>';
+                }
+                if (gridObject) {
+                    if (gridObject.type === 'trap' || gridObject.type === 'hazard') {
+                        floorHtml += `<div class="absolute inset-0 flex items-center justify-center text-xl opacity-85 pointer-events-none z-10">${gridObject.emoji || '⚠️'}</div>`;
+                    } else if (gridObject.type === 'portal') {
+                        floorHtml += `<div class="absolute inset-0 flex items-center justify-center text-3xl z-10 pointer-events-none filter drop-shadow-[0_0_10px_rgba(168,85,247,1)] animate-pulse">${gridObject.emoji || '🌀'}</div>`;
+                    } else if (gridObject.type === 'terrain' && !hasCombatant) {
+                        floorHtml += `<div class="text-xl opacity-55 pointer-events-none select-none">${gridObject.emoji || '🔳'}</div>`;
+                    } else if (hasCombatant && ['obstacle', 'terrain', 'totem', 'minion', 'structure'].includes(gridObject.type)) {
+                        floorHtml += `<div class="absolute bottom-0 right-0 text-sm opacity-60 z-10 pointer-events-none grayscale">${gridObject.emoji || 'O'}</div>`;
+                    }
+                }
+
+                if (cell.dataset.floorHtml !== floorHtml) {
+                    cell.dataset.floorHtml = floorHtml;
+                    cell.innerHTML = floorHtml;
+                }
             }
         }
 
-        renderBattleActions(template);
-        render(template);
-        mainView.classList.remove('p-6');
-        mainView.classList.add('p-1');
+        // 5. Reconcile Persistent Upright 2.5D Standees In-Place
+        _reconcileBattleEntities(entityLayer, cols, rows);
     } catch (e) {
         console.error("Critical Render Crash intercepted:", e);
         isProcessingAction = false;
@@ -1806,25 +1865,87 @@ function renderBattleGrid(highlightTargets = false, highlightType = 'magic') {
     }
 }
 
-function renderBattleActions(template) {
-    const actionsContainer = template.getElementById('battle-actions');
-    actionsContainer.className = 'grid grid-cols-3 gap-2 justify-items-center w-full max-w-[500px] mx-auto flex-shrink-0';
+/**
+ * Dynamically fits #battle-grid to the exact pixel space inside #battle-stage
+ * (above #battle-actions) and applies `gameState.battleZoom` directly to layout
+ * dimensions and `--cell-size` so zoomed emojis render at crisp native vector resolution.
+ */
+function fitBattleGridToStage() {
+    const stage = document.getElementById('battle-stage');
+    const grid = document.getElementById('battle-grid');
+    if (!stage || !grid || !gameState.gridWidth || !gameState.gridHeight) return;
 
-    if (player.statusEffects.swallowed) {
-        actionsContainer.innerHTML = `<button type="button" onclick="struggleSwallow()" class="btn btn-action w-full rounded-full col-span-3 px-4 text-sm">Struggle!</button>`;
-    } else if (gameState.isMovementOnlyTurn) {
-        actionsContainer.innerHTML = `<button type="button" onclick="battleAction('move')" class="btn btn-primary rounded-full px-3 w-full text-sm col-span-3">Move (Swiftness)</button>`;
+    const cols = gameState.gridWidth;
+    const rows = gameState.gridHeight;
+    const ratio = cols / rows;
+    const cam = stage.getAttribute('data-camera') || '2.5d';
+    const zoom = Math.min(2.4, Math.max(0.7, Number(gameState.battleZoom) || 1));
+
+    const padX = cam === 'iso' ? 40 : 24;
+    const padY = cam === '2d' ? 24 : (cam === 'iso' ? 44 : 40);
+
+    const maxW = Math.max(140, stage.clientWidth - padX);
+    const maxH = Math.max(140, stage.clientHeight - padY);
+
+    let gridW;
+    let gridH;
+    if (maxW / maxH > ratio) {
+        gridH = maxH;
+        gridW = gridH * ratio;
+    } else {
+        gridW = maxW;
+        gridH = gridW / ratio;
+    }
+
+    gridW = Math.floor(gridW * zoom);
+    gridH = Math.floor(gridH * zoom);
+
+    grid.style.width = `${gridW}px`;
+    grid.style.height = `${gridH}px`;
+    grid.style.maxWidth = 'none';
+    grid.style.maxHeight = 'none';
+
+    const cellPx = Math.max(16, Math.floor(Math.min(gridW / cols, gridH / rows)));
+    grid.style.setProperty('--cell-size', `${cellPx}px`);
+}
+
+if (typeof window !== 'undefined' && !window._cocBattleResizeBound) {
+    window._cocBattleResizeBound = true;
+    window.addEventListener('resize', () => {
+        if (typeof gameState !== 'undefined' && gameState.currentView === 'battle') {
+            fitBattleGridToStage();
+            if (typeof applyBattlefieldTransform === 'function') applyBattlefieldTransform(false, false);
+        }
+    });
+}
+
+function renderBattleActions(root) {
+    const actionsContainer = root.getElementById ? root.getElementById('battle-actions') : document.getElementById('battle-actions');
+    if (!actionsContainer) return;
+
+    const modeKey = player.statusEffects.swallowed
+        ? 'swallowed'
+        : (gameState.isMovementOnlyTurn ? 'swiftness' : (gameState.isDungeon ? 'dungeon' : 'normal'));
+
+    if (actionsContainer.dataset.modeKey === modeKey) return;
+    actionsContainer.dataset.modeKey = modeKey;
+    actionsContainer.className = 'grid grid-cols-3 gap-1.5 justify-items-center w-full max-w-[500px] mx-auto flex-shrink-0';
+
+    if (modeKey === 'swallowed') {
+        actionsContainer.innerHTML = `<button type="button" onclick="struggleSwallow()" class="btn btn-action w-full rounded-full col-span-3 px-4 py-1.5 text-sm">Struggle!</button>`;
+    } else if (modeKey === 'swiftness') {
+        actionsContainer.innerHTML = `<button type="button" onclick="battleAction('move')" class="btn btn-primary rounded-full px-3 py-1.5 w-full text-sm col-span-3">Move (Swiftness)</button>`;
     } else {
         const fleeClass = gameState.isDungeon
-            ? "btn bg-gray-600 text-gray-400 cursor-not-allowed opacity-50 rounded-full px-3 w-full text-sm"
-            : "btn btn-flee rounded-full px-3 w-full text-sm";
+            ? "btn bg-gray-600 text-gray-400 cursor-not-allowed opacity-50 rounded-full px-3 py-1.5 w-full text-sm"
+            : "btn btn-flee rounded-full px-3 py-1.5 w-full text-sm";
 
         actionsContainer.innerHTML = `
-            <button type="button" onclick="battleAction('move')" class="btn btn-primary rounded-full px-3 w-full text-sm">Move</button>
-            <button type="button" onclick="battleAction('attack')" class="btn btn-action rounded-full px-3 w-full text-sm">Attack</button>
-            <button type="button" onclick="battleAction('magic')" class="btn btn-magic rounded-full px-3 w-full text-sm">Magic</button>
-            <button type="button" onclick="battleAction('skills')" class="btn btn-primary rounded-full px-3 w-full text-sm">Skills</button>
-            <button type="button" onclick="battleAction('item')" class="btn btn-item rounded-full px-3 w-full text-sm">Item</button>
+            <button type="button" onclick="battleAction('move')" class="btn btn-primary rounded-full px-3 py-1.5 w-full text-sm">Move</button>
+            <button type="button" onclick="battleAction('attack')" class="btn btn-action rounded-full px-3 py-1.5 w-full text-sm">Attack</button>
+            <button type="button" onclick="battleAction('magic')" class="btn btn-magic rounded-full px-3 py-1.5 w-full text-sm">Magic</button>
+            <button type="button" onclick="battleAction('skills')" class="btn btn-primary rounded-full px-3 py-1.5 w-full text-sm">Skills</button>
+            <button type="button" onclick="battleAction('item')" class="btn btn-item rounded-full px-3 py-1.5 w-full text-sm">Item</button>
             <button type="button" onclick="battleAction('flee')" class="${fleeClass}" ${gameState.isDungeon ? 'disabled' : ''}>Flee</button>`;
     }
 }
@@ -2181,6 +2302,7 @@ function battleAction(type, actionData = null) {
 
 function handleCellClick(x, y) {
     if (ignoreNextClick) { ignoreNextClick = false; return; }
+    if (window._battlePanSuppressClickUntil && Date.now() < window._battlePanSuppressClickUntil) return;
     if (!gameState.isPlayerTurn || isProcessingAction) return;
 
     // Mobile double-tap confirmation

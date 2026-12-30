@@ -337,6 +337,10 @@ async function initGame(playerName, gender, raceKey, classKey, backgroundKey, di
         knownAlchemyRecipes: [],
         enchantments: {},
         biomeClears: {},
+        bestiaryResearch: {},
+        bestiaryVariants: {},
+        bestiaryMasteryClaimed: {},
+        _bestiaryMigrated: true,
         seed: Math.floor(Math.random() * 1000000),
         killsSinceLevel4: 0,
         killsSinceLevel7: 0,
@@ -771,6 +775,26 @@ function migrateLoadedPlayerData(p) {
     p.skillLoadouts = Array.isArray(p.skillLoadouts) ? p.skillLoadouts : [];
     p.pinnedPassives = Array.isArray(p.pinnedPassives) ? p.pinnedPassives : [];
     p.slainMonsters = p.slainMonsters || {};
+    p.bestiaryResearch = p.bestiaryResearch || {};
+    p.bestiaryVariants = p.bestiaryVariants || {};
+    p.bestiaryMasteryClaimed = p.bestiaryMasteryClaimed || {};
+
+    // Retroactive one-time Bestiary RP migration for existing saves
+    if (!p._bestiaryMigrated && typeof BESTIARY_DATA !== 'undefined') {
+        for (const speciesKey in BESTIARY_DATA) {
+            const kills = p.slainMonsters[speciesKey] || 0;
+            if (kills > 0 && !p.bestiaryResearch[speciesKey]) {
+                if (typeof isBestiaryBossSpecies === 'function' && isBestiaryBossSpecies(speciesKey)) {
+                    p.bestiaryResearch[speciesKey] = kills;
+                } else {
+                    const legacyBonus = p.legacyQuestProgress?.[speciesKey] ? 15 : 0;
+                    p.bestiaryResearch[speciesKey] = Math.max(1, Math.floor(kills * 2.5) + legacyBonus);
+                }
+            }
+        }
+        p._bestiaryMigrated = true;
+    }
+
     p.statusEffects = p.statusEffects || {};
     p.foodBuffs = p.foodBuffs || {};
     p.legacyQuestProgress = p.legacyQuestProgress || {};

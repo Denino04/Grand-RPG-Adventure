@@ -37,167 +37,131 @@
 
     <style>
         /* =====================================================================
-           SECTION 1: ROOT THEME VARIABLES (Wintry Default Palette)
-           Dynamically overridden by applyTheme() in ui_helpers.js
+           SECTION 1: THEME VARIABLES & BASE TYPOGRAPHY
            ===================================================================== */
         :root {
-            /* Surfaces & Borders */
             --bg-main: linear-gradient(to bottom right, #0f172a, #020617);
-            --bg-secondary: #020617;
-            --bg-log: rgba(2, 6, 23, 0.5);
-            --bg-tooltip: #020617;
+            --bg-secondary: #0f172a;
+            --bg-log: rgba(2, 6, 23, 0.55);
+            --bg-tooltip: #0f172a;
             --border-main: #334155;
-
-            /* Typography */
             --text-main: #dbeafe;
             --text-accent: #60a5fa;
-
-            /* Button Palettes */
             --btn-primary-bg: #1e3a8a;
             --btn-primary-bg-hover: #1e40af;
-            --btn-primary-border: #1e40af;
-            --btn-primary-border-hover: #1d4ed8;
-
+            --btn-primary-border: #172554;
+            --btn-primary-border-hover: #1e3a8a;
             --btn-action-bg: #dc2626;
             --btn-action-bg-hover: #ef4444;
             --btn-action-border: #991b1b;
             --btn-action-border-hover: #b91c1c;
-
-            --btn-magic-bg: #1e3a8a;
-            --btn-magic-bg-hover: #1e40af;
-            --btn-magic-border: #1e40af;
-            --btn-magic-border-hover: #1d4ed8;
-
+            --btn-magic-bg: #9333ea;
+            --btn-magic-bg-hover: #a855f7;
+            --btn-magic-border: #6b21a8;
+            --btn-magic-border-hover: #7e22ce;
             --btn-item-bg: #16a34a;
             --btn-item-bg-hover: #22c55e;
             --btn-item-border: #15803d;
             --btn-item-border-hover: #16a34a;
-
-            --btn-flee-bg: #374151;
+            --btn-flee-bg: #6b7280;
             --btn-flee-bg-hover: #4b5563;
-            --btn-flee-border: #4b5563;
-            --btn-flee-border-hover: #525f76;
+            --btn-flee-border: #374151;
+            --btn-flee-border-hover: #1f2937;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            font-family: 'Inter', sans-serif;
+            background: var(--bg-main);
+            background-attachment: fixed;
+            color: var(--text-main);
+            overflow-x: hidden;
+        }
+
+        .font-medieval {
+            font-family: 'MedievalSharp', cursive;
+        }
+
+        .title-glow {
+            text-shadow: 0 0 12px rgba(96, 165, 250, 0.55), 0 2px 4px rgba(0, 0, 0, 0.9);
+        }
+
+        .decorative-divider {
+            height: 2px;
+            width: 80%;
+            margin: 1.5rem auto;
+            background: linear-gradient(90deg, transparent, var(--text-accent), transparent);
+            opacity: 0.65;
         }
 
         /* =====================================================================
-           SECTION 2: BASE LAYOUT & VISIBILITY STATES
+           SECTION 2: SCREEN VISIBILITY & CONTAINER LAYOUT
            ===================================================================== */
-        html {
-            font-size: 14px;
-        }
-
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: var(--bg-secondary);
-            color: var(--text-main);
-            -webkit-user-select: none;
-            -moz-user-select: none;
-            -ms-user-select: none;
-            user-select: none;
-        }
-
-        /* Re-enable text selection inside form fields and debug state dumps */
-        input,
-        textarea,
-        select,
-        #debug-content {
-            -webkit-user-select: text;
-            -moz-user-select: text;
-            -ms-user-select: text;
-            user-select: text;
-        }
-
-        @media (max-width: 768px) {
-            body {
-                display: block;
-                padding: 1rem 0;
-            }
-            body.view-skill_tree {
-                overflow: hidden;
-                padding: 0;
-            }
-        }
-
-        /* Menu vs. In-Game Screen Switching */
-        #menu-wrapper,
-        #game-wrapper {
+        #menu-wrapper {
             display: flex;
             align-items: center;
             justify-content: center;
             min-height: 100vh;
             width: 100%;
+            padding: 1rem;
         }
 
         #game-wrapper {
             display: none;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            width: 100%;
+            padding: 0.5rem;
+            box-sizing: border-box;
         }
 
-        body.in-game #menu-wrapper {
+        body.in-game #menu-wrapper { display: none; }
+        body.in-game #game-wrapper { display: flex; }
+
+        @media (min-width: 768px) {
+            body.in-game {
+                height: 100dvh;
+                overflow: hidden;
+            }
+            body.in-game #game-wrapper {
+                height: 100dvh;
+                min-height: 0;
+                max-height: 100dvh;
+                overflow: hidden;
+            }
+        }
+
+        body.view-battle #main-view {
+            overflow: hidden !important;
+        }
+
+        /* Keep inner scrollable panels from forcing a micro-scrollbar on #main-view */
+        #main-view > div {
+            max-height: 100%;
+            min-height: 0;
+        }
+        #main-view .flex-grow.overflow-y-auto,
+        #main-view .flex-1.overflow-y-auto {
+            min-height: 0;
+            height: auto;
+        }
+
+        body.logged-in #auth-buttons { display: none; }
+        body.logged-out #post-auth-section { display: none; }
+
+        body.view-skill_tree {
+            overflow: hidden;
+        }
+        body.view-skill_tree #persistent-buttons {
             display: none;
-        }
-
-        body.in-game #game-wrapper {
-            display: flex;
-        }
-
-        /* Persistent Settings/Exit Buttons (hidden during battle & overlays) */
-        #persistent-buttons {
-            display: none;
-        }
-
-        body.in-game:not(.view-battle):not(.view-inventory):not(.view-character_sheet):not(.view-character_sheet_levelup):not(.view-skill_tree) #persistent-buttons {
-            display: flex;
-        }
-
-        /* Selected Skill Node Highlight */
-        .skill-node-selected {
-            filter: drop-shadow(0 0 28px rgba(250, 204, 21, 0.95)) !important;
-            z-index: 35 !important;
-        }
-
-        /* Firebase Auth State Switching */
-        #post-auth-section {
-            display: none;
-        }
-
-        body.logged-in #auth-buttons {
-            display: none;
-        }
-
-        body.logged-in #post-auth-section {
-            display: block;
-        }
-
-        /* =====================================================================
-           SECTION 3: TYPOGRAPHY, SURFACES & SCROLLBARS
-           ===================================================================== */
-        .font-medieval {
-            font-family: 'MedievalSharp', cursive;
-        }
-
-        #start-screen,
-        #game-container {
-            border-color: #38bdf8;
-            box-shadow: 0 0 30px rgba(147, 197, 253, 0.2), inset 0 0 15px rgba(147, 197, 253, 0.1);
         }
 
         #game-container {
-            background-image: var(--bg-main);
-            border-width: 2px;
-        }
-
-        #stats-view,
-        .bg-slate-800 {
             background-color: var(--bg-secondary);
-        }
-
-        #stats-view {
-            border-right: 2px solid var(--border-main);
-        }
-
-        #main-view {
-            background-color: color-mix(in srgb, var(--bg-secondary) 50%, transparent);
-            border: 1px solid var(--border-main);
+            border-color: var(--border-main);
         }
 
         #game-log-container {
@@ -205,107 +169,32 @@
             border: 1px solid var(--border-main);
         }
 
-        #game-log {
-            color: var(--text-main);
-            display: flex;
-            flex-direction: column;
-        }
-
-        #player-name,
-        .text-yellow-300 {
-            color: var(--text-accent);
-        }
-
-        .text-gray-200 {
-            color: var(--text-main);
-        }
-
-        /* Custom Scrollbars */
-        .inventory-scrollbar::-webkit-scrollbar {
-            width: 8px;
-        }
-
-        .inventory-scrollbar::-webkit-scrollbar-track {
-            background: var(--bg-secondary);
-            border-radius: 4px;
-        }
-
-        .inventory-scrollbar::-webkit-scrollbar-thumb {
-            background-color: #4a5568;
-            border-radius: 4px;
-            border: 1px solid var(--bg-secondary);
-        }
-
-        .inventory-scrollbar::-webkit-scrollbar-thumb:hover {
-            background-color: #6b7280;
-        }
-
-        /* Decorative Glow & Start Screen Divider */
-        @keyframes slow-glow {
-            0%, 100% {
-                text-shadow: 0 0 15px rgba(224, 242, 254, 0.5), 0 0 5px rgba(147, 197, 253, 0.3);
-            }
-            50% {
-                text-shadow: 0 0 25px rgba(147, 197, 253, 0.8), 0 0 10px rgba(147, 197, 253, 0.5);
-            }
-        }
-
-        h1, h2, h3, .title-glow {
-            animation: slow-glow 4s ease-in-out infinite;
-        }
-
-        .decorative-divider {
-            height: 2px;
-            background: linear-gradient(to right, transparent, rgba(147, 197, 253, 0.6), transparent);
-            position: relative;
-            margin: 2rem 0;
-        }
-
-        .decorative-divider::before {
-            content: '❄';
-            position: absolute;
-            left: 50%;
-            top: 50%;
-            transform: translate(-50%, -50%);
-            background-color: #0f172a;
-            border-radius: 9999px;
-            color: #93c5fd;
-            padding: 0 0.75rem;
-            font-size: 1.5rem;
-            line-height: 1;
+        #start-screen {
+            border-color: var(--border-main);
         }
 
         /* =====================================================================
-           SECTION 4: BUTTONS
+           SECTION 3: BUTTONS
            ===================================================================== */
         .btn {
-            padding: 0.5rem 1rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.5rem 1.1rem;
             border-radius: 0.5rem;
-            font-weight: 600;
-            color: #dbeafe;
-            font-family: 'MedievalSharp', cursive;
-            transition: all 0.3s ease;
-            box-shadow:
-                0 4px 6px -1px rgba(0, 0, 0, 0.3),
-                0 2px 4px -1px rgba(0, 0, 0, 0.2),
-                inset 0 -2px 0 0 rgba(0, 0, 0, 0.2);
-            border-bottom-width: 4px;
-        }
-
-        .btn:hover:not(:disabled) {
+            font-weight: 700;
             color: #ffffff;
-            transform: translateY(-2px);
-            box-shadow:
-                0 0 15px rgba(147, 197, 253, 0.3),
-                0 6px 10px -1px rgba(0, 0, 0, 0.3),
-                inset 0 -1px 0 0 rgba(0, 0, 0, 0.1);
+            border-width: 1px;
+            border-bottom-width: 4px;
+            cursor: pointer;
+            transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease, filter 0.15s ease;
+            user-select: none;
         }
 
         .btn:disabled {
-            background-color: #6b7280;
-            border-color: #374151;
+            opacity: 0.45;
             cursor: not-allowed;
-            opacity: 0.6;
+            filter: grayscale(0.4);
         }
 
         .btn-primary {
@@ -344,6 +233,15 @@
             border-color: var(--btn-item-border-hover);
         }
 
+        .btn-secondary {
+            background-color: #334155;
+            border-color: #1e293b;
+        }
+        .btn-secondary:hover:not(:disabled) {
+            background-color: #475569;
+            border-color: #334155;
+        }
+
         .btn-flee {
             background-color: var(--btn-flee-bg);
             border-color: var(--btn-flee-border);
@@ -353,82 +251,284 @@
             border-color: var(--btn-flee-border-hover);
         }
 
-        .btn-secondary {
-            background-color: #374151;
-            border-color: #4b5563;
-            color: #9ca3af;
+        /* =====================================================================
+           SECTION 4: SCROLLBARS, TOOLTIPS & TUTORIAL OVERLAY
+           ===================================================================== */
+        .inventory-scrollbar::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
         }
-        .btn-secondary:hover:not(:disabled) {
-            background-color: #4b5563;
-            border-color: #525f76;
-            color: #d1d5db;
+        .inventory-scrollbar::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.55);
+            border-radius: 4px;
+        }
+        .inventory-scrollbar::-webkit-scrollbar-thumb {
+            background: var(--border-main);
+            border-radius: 4px;
+        }
+        .inventory-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: var(--text-accent);
+        }
+
+        #tooltip {
+            display: none;
+            position: fixed;
+            z-index: 200;
+            background-color: var(--bg-tooltip);
+            border-color: var(--border-main);
+            color: var(--text-main);
+            pointer-events: none;
+        }
+
+        .skill-node-selected {
+            filter: drop-shadow(0 0 26px #facc15) drop-shadow(0 0 10px #ffffff) !important;
+            transform: translate(-50%, -50%) scale(1.14) !important;
         }
 
         /* =====================================================================
-           SECTION 5: TOOLTIPS, POPUPS & TUTORIAL ARROWS
+           SECTION 5: UI ENTRY & PULSE KEYFRAMES
            ===================================================================== */
-        #tooltip {
-            position: fixed;
-            display: none;
-            z-index: 200; /* Above modals (100) and Debug Console (150) */
-            pointer-events: none;
-            background-color: var(--bg-tooltip);
-            border-color: var(--border-main);
-            transition: opacity 0.2s;
+        @keyframes cocViewEnter {
+            from { opacity: 0; transform: translateY(6px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .coc-view-enter {
+            animation: cocViewEnter 0.22s ease-out both;
+        }
+
+        @keyframes cocLogEntry {
+            from { opacity: 0; transform: translateX(-6px); }
+            to   { opacity: 1; transform: translateX(0); }
+        }
+        .coc-log-entry {
+            animation: cocLogEntry 0.18s ease-out both;
         }
 
         @keyframes pulse-light {
-            0%, 100% { box-shadow: 0 0 10px 0 rgba(216, 180, 254, 0.5); }
-            50% { box-shadow: 0 0 20px 8px rgba(216, 180, 254, 0.1); }
-        }
-
-        #betty-encounter-popup {
-            animation: pulse-light 2.5s infinite;
-        }
-
-        #tutorial-box::after {
-            content: '';
-            position: absolute;
-            width: 0;
-            height: 0;
-            border-style: solid;
-        }
-        #tutorial-box.arrow-left::after {
-            top: 50%;
-            right: 100%;
-            margin-top: -10px;
-            border-width: 10px;
-            border-color: transparent rgba(30, 41, 59, 0.95) transparent transparent;
-        }
-        #tutorial-box.arrow-right::after {
-            top: 50%;
-            left: 100%;
-            margin-top: -10px;
-            border-width: 10px;
-            border-color: transparent transparent transparent rgba(30, 41, 59, 0.95);
-        }
-        #tutorial-box.arrow-top::after {
-            bottom: 100%;
-            left: 50%;
-            margin-left: -10px;
-            border-width: 10px;
-            border-color: transparent transparent rgba(30, 41, 59, 0.95) transparent;
-        }
-        #tutorial-box.arrow-bottom::after {
-            top: 100%;
-            left: 50%;
-            margin-left: -10px;
-            border-width: 10px;
-            border-color: rgba(30, 41, 59, 0.95) transparent transparent transparent;
+            0%, 100% { box-shadow: 0 0 6px rgba(251, 191, 36, 0.5); }
+            50%      { box-shadow: 0 0 16px rgba(251, 191, 36, 0.95); }
         }
 
         /* =====================================================================
-           SECTION 6: BATTLE GRID
-           (Targeting border overlays are injected dynamically by ui_helpers.js)
+           SECTION 6: 2.5D TACTICAL DIORAMA BATTLE ARENA
+           Supports 2.5D Front-Tilted (default), Isometric Diamond, and 2D modes
+           via CSS custom properties on #battle-stage.
            ===================================================================== */
+        #battle-stage {
+            --board-rx: 44deg;
+            --board-rz: 0deg;
+            --board-scale: 1;
+            --board-zoom: 1;
+            --board-pan-x: 0px;
+            --board-pan-y: 0px;
+            --standee-rx: -44deg;
+            --standee-rz: 0deg;
+            --tile-light: #334155;
+            --tile-dark: #253042;
+            --slab-edge: #0f172a;
+            --slab-glow: rgba(56, 189, 248, 0.25);
+
+            position: relative;
+            width: 100%;
+            flex: 1 1 0%;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            perspective: 960px;
+            perspective-origin: 50% 42%;
+            padding: 1.4rem 0.5rem 0.35rem;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        /* Camera Presets */
+        #battle-stage[data-camera="2.5d"] {
+            --board-rx: 44deg;
+            --board-rz: 0deg;
+            --board-scale: 0.90;
+            --standee-rx: -44deg;
+            --standee-rz: 0deg;
+        }
+
+        #battle-stage[data-camera="iso"] {
+            --board-rx: 54deg;
+            --board-rz: -32deg;
+            --board-scale: 0.72;
+            --standee-rx: -54deg;
+            --standee-rz: 32deg;
+        }
+
+        #battle-stage[data-camera="2d"] {
+            --board-rx: 0deg;
+            --board-rz: 0deg;
+            --board-scale: 0.96;
+            --standee-rx: 0deg;
+            --standee-rz: 0deg;
+        }
+
+        /* Biome-Themed 3D Arena Surfaces */
+        #battle-stage.arena-forest { --tile-light: #1f3d2e; --tile-dark: #162e23; --slab-edge: #0b1912; --slab-glow: rgba(74, 222, 128, 0.22); }
+        #battle-stage.arena-cave { --tile-light: #35353a; --tile-dark: #252529; --slab-edge: #111114; --slab-glow: rgba(234, 179, 8, 0.18); }
+        #battle-stage.arena-mountain { --tile-light: #234663; --tile-dark: #18324a; --slab-edge: #0a1826; --slab-glow: rgba(125, 211, 252, 0.28); }
+        #battle-stage.arena-volcano { --tile-light: #432626; --tile-dark: #2f191a; --slab-edge: #180a0b; --slab-glow: rgba(249, 115, 22, 0.30); }
+        #battle-stage.arena-necropolis,
+        #battle-stage.arena-void { --tile-light: #2d2240; --tile-dark: #1e162c; --slab-edge: #0d0816; --slab-glow: rgba(192, 132, 252, 0.26); }
+        #battle-stage.arena-olympus_mons { --tile-light: #2b2458; --tile-dark: #1d1740; --slab-edge: #0c0920; --slab-glow: rgba(250, 204, 21, 0.32); }
+        #battle-stage.arena-town { --tile-light: #443b32; --tile-dark: #332c25; --slab-edge: #1a1511; --slab-glow: rgba(245, 158, 11, 0.22); }
+
+        /* Floating Camera Switcher Pill */
+        #battle-camera-controls {
+            position: absolute;
+            top: 0.1rem;
+            right: 0.35rem;
+            z-index: 45;
+            display: flex;
+            gap: 2px;
+            padding: 2px;
+            border-radius: 9999px;
+            background: rgba(15, 23, 42, 0.82);
+            border: 1px solid rgba(148, 163, 184, 0.3);
+            backdrop-filter: blur(6px);
+        }
+
+        .camera-mode-btn {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            padding: 2px 7px;
+            border-radius: 9999px;
+            color: #94a3b8;
+            transition: all 0.18s ease;
+            cursor: pointer;
+        }
+
+        .camera-mode-btn:hover {
+            color: #f8fafc;
+        }
+
+        .camera-mode-btn.active {
+            background: #2563eb;
+            color: #ffffff;
+            box-shadow: 0 0 8px rgba(59, 130, 246, 0.6);
+        }
+
+        /* Ambient Arena Particles (Snow, Embers, Sparks, Fireflies) */
+        #battle-ambient-fx {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            overflow: hidden;
+            z-index: 38;
+        }
+
+        @keyframes cocAmbientDrift {
+            0%   { transform: translateY(-10px) translateX(0px) scale(0.7); opacity: 0; }
+            20%  { opacity: 0.75; }
+            80%  { opacity: 0.6; }
+            100% { transform: translateY(180px) translateX(26px) scale(1.1); opacity: 0; }
+        }
+
+        .coc-ambient-mote {
+            position: absolute;
+            border-radius: 9999px;
+            animation: cocAmbientDrift linear infinite;
+            pointer-events: none;
+        }
+
+        /* 3D Tilted Tabletop Slab */
+        #battle-grid {
+            position: relative;
+            transform-style: preserve-3d;
+            transform: translate(var(--board-pan-x, 0px), var(--board-pan-y, 0px)) rotateX(var(--board-rx)) rotateZ(var(--board-rz)) scale(var(--board-scale));
+            transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+            padding: 6px;
+            border-radius: 0.75rem;
+            background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(2, 6, 23, 0.96));
+            border: 2px solid rgba(148, 163, 184, 0.32);
+            box-shadow:
+                0 12px 0 var(--slab-edge),
+                0 14px 2px rgba(0, 0, 0, 0.75),
+                0 26px 40px rgba(0, 0, 0, 0.72),
+                0 0 28px var(--slab-glow);
+        }
+
+        /* Persistent 2.5D Entity Layer (Entities glide across tiles without DOM teardown) */
+        #battle-entity-layer {
+            position: absolute;
+            inset: 6px;
+            transform: translateZ(2px);
+            transform-style: preserve-3d;
+            pointer-events: none;
+            z-index: 25;
+        }
+
+        .coc-entity-slot {
+            --cell-w: calc((100% - (var(--grid-cols, 5) - 1) * 4px) / var(--grid-cols, 5));
+            --cell-h: calc((100% - (var(--grid-rows, 5) - 1) * 4px) / var(--grid-rows, 5));
+            position: absolute;
+            width: var(--cell-w);
+            height: var(--cell-h);
+            left: calc(var(--gx, 0) * (var(--cell-w) + 4px));
+            top: calc(var(--gy, 0) * (var(--cell-h) + 4px));
+            transform-style: preserve-3d;
+            pointer-events: none;
+            transition:
+                left 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                top 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 0.25s ease;
+        }
+
+        .coc-entity-slot.coc-no-pos-transition {
+            transition: none !important;
+        }
+
+        .coc-entity-flip {
+            display: inline-block;
+            transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+            transform: scaleX(1);
+        }
+
+        .coc-entity-flip.coc-facing-left {
+            transform: scaleX(-1);
+        }
+
+        @keyframes cocEntityDissolve {
+            0%   { opacity: 1; filter: brightness(2.2); }
+            35%  { opacity: 0.9; filter: brightness(2.5) drop-shadow(0 0 12px rgba(239, 68, 68, 0.9)); }
+            100% { opacity: 0; filter: brightness(1) blur(2px); }
+        }
+
+        .coc-entity-slot.coc-entity-dying {
+            pointer-events: none;
+            animation: cocEntityDissolve 0.42s ease-out forwards;
+        }
+
+        .coc-entity-slot.coc-entity-dying .coc-standee-motion {
+            transform: translateY(-28px) scale(0.45) rotate(14deg);
+            transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .coc-entity-slot.coc-entity-dying .coc-ground-shadow {
+            opacity: 0;
+            transform: scale(0.2);
+        }
+
+        #battle-stage.coc-dragging #battle-grid {
+            transition: none;
+        }
+
+        #battle-stage[data-camera="2d"] #battle-grid {
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5), 0 0 18px var(--slab-glow);
+        }
+
+        /* Individual 2.5D Floor Tiles */
         .grid-cell {
-            border: 1px solid #4a5568;
-            background-color: #2d3748;
+            border: 1px solid rgba(148, 163, 184, 0.24);
+            background: linear-gradient(180deg, var(--tile-light) 0%, var(--tile-dark) 100%);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+            border-radius: 4px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -436,60 +536,220 @@
             font-weight: bold;
             color: white;
             cursor: pointer;
-            transition: background-color 0.2s;
+            transition: box-shadow 0.2s ease, border-color 0.2s ease;
             position: relative;
             font-size: 1.5rem;
             line-height: 1;
         }
 
+        .grid-cell.tile-alt {
+            background: linear-gradient(180deg, var(--tile-dark) 0%, color-mix(in srgb, var(--tile-dark) 82%, #000) 100%);
+        }
+
+        /* Driven by delegated pointer tracking on #battle-grid to prevent 3D/ISO :hover flicker */
+        .grid-cell.coc-tile-hover {
+            border-color: rgba(255, 255, 255, 0.6);
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.06) 100%),
+                        linear-gradient(180deg, var(--tile-light) 0%, var(--tile-dark) 100%);
+        }
+
         .grid-cell-empty {
             background-color: transparent;
             border: none;
+            box-shadow: none;
         }
 
-        /* Entity & Tile States */
-        .grid-cell.player { background-color: #3b82f6; }
-        .grid-cell.enemy { background-color: #b91c1c; }
-        .grid-cell.ally { background-color: #0e7490; border-color: #155e75; }
-        .grid-cell.obstacle { background-color: #78716c; font-size: 1.25rem; }
-        .grid-cell.terrain { background-color: #4a5568; opacity: 0.8; cursor: not-allowed; border: 1px solid #2d3748; }
-        .grid-cell.walkable { background-color: #22c55e; opacity: 0.7; }
-        .grid-cell.attackable { background-color: #f97316; opacity: 0.7; }
-        .grid-cell.magic-attackable { background-color: #a855f7; opacity: 0.7; }
-        .grid-cell.splash-targetable { background-color: #f87171; opacity: 0.6; }
-        .grid-cell.item-attackable { background-color: #16a34a; opacity: 0.7; }
+        /* Entity & Tile Floor Glows (Preserves 2.5D Checkerboard Depth) */
+        .grid-cell.player {
+            box-shadow: inset 0 0 16px rgba(59, 130, 246, 0.65), inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+            border-color: rgba(96, 165, 250, 0.85);
+        }
+        .grid-cell.enemy {
+            box-shadow: inset 0 0 16px rgba(220, 38, 38, 0.62), inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+            border-color: rgba(248, 113, 113, 0.72);
+        }
+        .grid-cell.ally {
+            box-shadow: inset 0 0 16px rgba(6, 182, 212, 0.60), inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+            border-color: rgba(34, 211, 238, 0.78);
+        }
+        .grid-cell.obstacle {
+            box-shadow: inset 0 0 10px rgba(120, 113, 108, 0.55), inset 0 -4px 0 rgba(0, 0, 0, 0.5);
+        }
+        .grid-cell.terrain {
+            background: radial-gradient(circle at 50% 60%, #090d16 0%, #1e293b 100%);
+            box-shadow: inset 0 6px 12px rgba(0, 0, 0, 0.85);
+            cursor: not-allowed;
+            border-color: rgba(30, 41, 59, 0.9);
+        }
+        .grid-cell.walkable {
+            box-shadow: inset 0 0 18px rgba(34, 197, 94, 0.68), 0 0 6px rgba(34, 197, 94, 0.35);
+            border-color: #4ade80;
+        }
+        .grid-cell.attackable { box-shadow: inset 0 0 16px rgba(249, 115, 22, 0.62); }
+        .grid-cell.magic-attackable { box-shadow: inset 0 0 16px rgba(168, 85, 247, 0.65); }
+        .grid-cell.splash-targetable { box-shadow: inset 0 0 16px rgba(248, 113, 113, 0.60); }
+        .grid-cell.item-attackable { box-shadow: inset 0 0 16px rgba(22, 163, 74, 0.62); }
         .grid-cell.magic-targetable-ally,
-        .grid-cell.item-targetable-ally { background-color: #059669; opacity: 0.8; }
+        .grid-cell.item-targetable-ally { box-shadow: inset 0 0 16px rgba(13, 148, 136, 0.72); }
 
-        .ally-emoji {
-            font-size: 1.5rem;
+        /* Grounded Contact Shadow directly on the tilted tile surface */
+        .coc-ground-shadow {
+            position: absolute;
+            width: 68%;
+            height: 36%;
+            bottom: 12%;
+            left: 16%;
+            border-radius: 50%;
+            background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.68) 0%, rgba(0, 0, 0, 0.28) 55%, transparent 78%);
+            pointer-events: none;
+            z-index: 12;
+            transition: transform 0.25s ease, opacity 0.25s ease;
+        }
+
+        .coc-ground-shadow.coc-shadow-idle {
+            animation: cocShadowPulse 1.85s ease-in-out infinite;
+        }
+
+        .coc-ground-shadow.coc-shadow-flying {
+            transform: scale(0.68);
+            opacity: 0.52;
+            animation: cocShadowFly 2.1s ease-in-out infinite;
+        }
+
+        .coc-ground-shadow.coc-shadow-boss {
+            width: 84%;
+            left: 8%;
+            height: 44%;
+            background: radial-gradient(ellipse at center, rgba(153, 27, 27, 0.8) 0%, rgba(0, 0, 0, 0.55) 55%, transparent 80%);
+        }
+
+        /* 3-Layer 2.5D Upright Standee System
+           Layer 1 (.coc-standee): Cancels board rotation to stand upright toward camera.
+           Layer 2 (.coc-standee-motion): Drives JS movement hops, attack lunges & recoils.
+           Layer 3 (.coc-entity-body): Drives ambient breathing, flying bob & facing flip. */
+        .coc-standee {
+            position: absolute;
+            left: 50%;
+            bottom: 24%;
+            transform: translateX(-50%) rotateZ(var(--standee-rz)) rotateX(var(--standee-rx));
+            transform-origin: center bottom;
+            transform-style: preserve-3d;
+            pointer-events: none;
+            z-index: 26;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            width: 115%;
+        }
+
+        #battle-stage[data-camera="2d"] .coc-standee {
+            bottom: 50%;
+            transform: translate(-50%, 50%);
+            transform-origin: center center;
+        }
+
+        .coc-standee-motion {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            will-change: transform;
+            position: relative;
+        }
+
+        .coc-entity-body {
+            font-size: clamp(0.95rem, calc(var(--cell-size, 48px) * 0.62), 6rem);
             line-height: 1;
+            filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.72));
+            user-select: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .coc-standee.coc-boss-standee .coc-entity-body {
+            font-size: clamp(1.2rem, calc(var(--cell-size, 48px) * 0.78), 7.5rem);
+            filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.65)) drop-shadow(0 6px 5px rgba(0, 0, 0, 0.85));
+        }
+
+        .coc-standee.coc-prop-standee .coc-entity-body {
+            font-size: clamp(0.9rem, calc(var(--cell-size, 48px) * 0.54), 5rem);
+            filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.65));
+        }
+
+        .coc-facing-left {
+            display: inline-block;
+            transform: scaleX(-1);
+        }
+
+        .coc-standee.coc-flying .coc-entity-body {
+            animation: cocEntityFly 2.1s ease-in-out infinite;
+        }
+
+        /* Crisp Billboarded Overhead HP Bars */
+        .coc-overhead-bar {
+            width: clamp(22px, calc(var(--cell-size, 48px) * 0.78), 130px);
+            height: 6px;
+            margin-bottom: 3px;
+            background-color: rgba(2, 6, 23, 0.88);
+            border-radius: 9999px;
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.75);
         }
 
         .enemy-hp-bar-bg,
         .ally-hp-bar-bg {
-            position: absolute;
-            bottom: 4px;
-            left: 10%;
-            width: 80%;
-            height: 5px;
-            background-color: rgba(0, 0, 0, 0.7);
-            border-radius: 2px;
-            border: 1px solid rgba(255, 255, 255, 0.2);
+            position: relative;
+            width: 100%;
+            height: 100%;
         }
 
         .enemy-hp-bar {
             height: 100%;
-            background-color: #ef4444;
-            border-radius: 2px;
-            transition: width 0.3s ease-out;
+            background: linear-gradient(90deg, #dc2626 0%, #f87171 100%);
+            border-radius: 9999px;
+            transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         .ally-hp-bar {
             height: 100%;
-            background-color: #22c55e;
-            border-radius: 2px;
-            transition: width 0.3s ease-out;
+            background: linear-gradient(90deg, #16a34a 0%, #4ade80 100%);
+            border-radius: 9999px;
+            transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .player-mini-bar {
+            height: 100%;
+            background: linear-gradient(90deg, #2563eb 0%, #60a5fa 100%);
+            border-radius: 9999px;
+            transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .coc-badge-row {
+            display: flex;
+            gap: 2px;
+            margin-bottom: 2px;
+            justify-content: center;
+            flex-wrap: nowrap;
+        }
+
+        .coc-mini-badge {
+            font-size: 9px;
+            font-weight: 700;
+            line-height: 1;
+            padding: 1px 3px;
+            border-radius: 4px;
+            background: rgba(2, 6, 23, 0.88);
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+            white-space: nowrap;
+        }
+
+        .ally-emoji {
+            font-size: inherit;
+            line-height: 1;
         }
 
         /* =====================================================================
@@ -534,113 +794,112 @@
         .garden-plot-ready:hover { background-color: #fbbf24; }
         .tree-plot { border-color: #10b981; }
 
-        /* Alchemy Station */
-        .alchemy-station {
-            display: grid;
-            grid-template-columns: repeat(5, 1fr);
-            grid-template-rows: auto auto auto;
-            gap: 1rem;
-            align-items: center;
-            justify-content: center;
+        /* Alchemy Station (Symmetrical SVG Conduit Layout) */
+        .alchemy-station-wrap {
             width: 100%;
-            max-width: 600px;
+            max-width: 560px;
             margin: 0 auto;
-            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .alchemy-slots-row {
+            width: 100%;
+            display: grid;
+            align-items: stretch;
+        }
+        .alchemy-slots-row.tier-1 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .alchemy-slots-row.tier-2 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+        .alchemy-slot-cell {
+            padding: 0 0.35rem;
+            display: flex;
         }
 
         .alchemy-slot {
-            border: 2px dashed #4a5568;
-            border-radius: 0.5rem;
-            height: 80px;
+            width: 100%;
+            min-height: 76px;
+            border: 2px dashed #475569;
+            border-radius: 0.65rem;
             display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
             text-align: center;
-            padding: 0.5rem;
-            font-size: 0.8rem;
-            color: #9ca3af;
+            padding: 0.4rem 0.45rem;
+            font-size: 0.75rem;
+            line-height: 1.15;
+            color: #94a3b8;
             cursor: pointer;
-            transition: all 0.2s;
-            background-color: #1f2937;
+            transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
+            background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96));
             position: relative;
         }
 
         .alchemy-slot:hover {
             border-color: var(--text-accent);
-            color: var(--text-accent);
+            color: #e2e8f0;
+            transform: translateY(-1px);
+        }
+
+        .alchemy-slot.active-pick {
+            border-style: solid;
+            border-color: #facc15;
+            box-shadow: 0 0 14px rgba(250, 204, 21, 0.4);
         }
 
         .alchemy-slot.filled {
             border-style: solid;
-            border-color: #3b82f6;
-            background-color: #2d3748;
-            color: white;
-            font-weight: bold;
-            cursor: default;
+            border-color: #38bdf8;
+            background: linear-gradient(180deg, rgba(30, 58, 138, 0.42), rgba(15, 23, 42, 0.95));
+            color: #f8fafc;
+            font-weight: 700;
+            box-shadow: 0 0 12px rgba(56, 189, 248, 0.22);
         }
 
-        .slot-tier-1:nth-child(1) { grid-column: 1 / 2; grid-row: 1 / 2; }
-        .slot-tier-1:nth-child(2) { grid-column: 3 / 4; grid-row: 1 / 2; }
-        .slot-tier-1:nth-child(3) { grid-column: 5 / 6; grid-row: 1 / 2; }
-        .slot-tier-2:nth-child(1) { grid-column: 1 / 2; grid-row: 1 / 2; }
-        .slot-tier-2:nth-child(2) { grid-column: 2 / 3; grid-row: 1 / 2; }
-        .slot-tier-2:nth-child(3) { grid-column: 4 / 5; grid-row: 1 / 2; }
-        .slot-tier-2:nth-child(4) { grid-column: 5 / 6; grid-row: 1 / 2; }
-
-        .alchemy-output {
-            grid-column: 3 / 4;
-            grid-row: 3 / 4;
-            border-color: #16a34a;
-            cursor: default;
-        }
-        .alchemy-output:hover {
-            border-color: #16a34a;
-        }
-
-        .alchemy-connector {
-            position: absolute;
-            top: 50%;
-            left: 50%;
+        .alchemy-conduit-svg {
             width: 100%;
-            height: 100%;
-            z-index: -1;
+            height: 54px;
+            display: block;
+            overflow: visible;
         }
 
-        .slot-tier-1 .alchemy-connector::after,
-        .slot-tier-2 .alchemy-connector::after {
-            content: '';
-            position: absolute;
-            background-color: #4a5568;
-            height: 2px;
+        .alchemy-output-card {
+            width: 100%;
+            max-width: 240px;
+            min-height: 70px;
+            border: 2px dashed #334155;
+            border-radius: 0.75rem;
+            padding: 0.5rem 0.75rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            background: linear-gradient(180deg, rgba(15, 23, 42, 0.95), rgba(2, 6, 23, 0.98));
+            transition: all 0.22s ease;
         }
 
-        .slot-tier-1:nth-child(1) .alchemy-connector::after { width: 200%; top: 150%; left: 50%; transform: rotate(26.5deg); transform-origin: left; }
-        .slot-tier-1:nth-child(2) .alchemy-connector::after { width: 100%; top: 150%; left: 0; transform: rotate(90deg); transform-origin: top; }
-        .slot-tier-1:nth-child(3) .alchemy-connector::after { width: 200%; top: 150%; right: 50%; transform: rotate(-26.5deg); transform-origin: right; }
-        .slot-tier-2:nth-child(1) .alchemy-connector::after { width: 120%; top: 150%; left: 50%; transform: rotate(45deg); transform-origin: left; }
-        .slot-tier-2:nth-child(2) .alchemy-connector::after { width: 150%; top: 150%; left: 50%; transform: rotate(65deg); transform-origin: left; }
-        .slot-tier-2:nth-child(3) .alchemy-connector::after { width: 150%; top: 150%; right: 50%; transform: rotate(-65deg); transform-origin: right; }
-        .slot-tier-2:nth-child(4) .alchemy-connector::after { width: 120%; top: 150%; right: 50%; transform: rotate(-45deg); transform-origin: right; }
+        .alchemy-output-card.ready-known {
+            border-style: solid;
+            border-color: #22c55e;
+            background: linear-gradient(180deg, rgba(20, 83, 45, 0.48), rgba(15, 23, 42, 0.96));
+            box-shadow: 0 0 18px rgba(34, 197, 94, 0.32);
+        }
+
+        .alchemy-output-card.ready-mystery {
+            border-style: solid;
+            border-color: #a855f7;
+            background: linear-gradient(180deg, rgba(88, 28, 135, 0.48), rgba(15, 23, 42, 0.96));
+            box-shadow: 0 0 18px rgba(168, 85, 247, 0.32);
+        }
 
         .ingredient-picker {
-            background-color: #111827;
-            border: 1px solid #374151;
-            border-radius: 0.5rem;
-            padding: 1rem;
-        }
-
-        .ingredient-picker-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-            gap: 0.5rem;
-            max-height: 200px;
-            overflow-y: auto;
-        }
-
-        .ingredient-item {
-            background-color: #1f2937;
-            border: 1px solid #374151;
-            color: white;
+            background-color: rgba(15, 23, 42, 0.92);
+            border: 1px solid #475569;
+            border-radius: 0.65rem;
+            padding: 0.75rem;
         }
 
         /* =====================================================================
@@ -785,41 +1044,54 @@
             transform: translateY(1px) scale(0.97);
         }
 
-        /* Screen & Combat Log Entry Transitions */
-        @keyframes cocViewEnter {
-            from { opacity: 0; transform: translateY(8px) scale(0.99); }
-            to   { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        .coc-view-enter {
-            animation: cocViewEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
-        }
-
-        @keyframes cocLogSlideIn {
-            from { opacity: 0; transform: translateX(-8px); }
-            to   { opacity: 1; transform: translateX(0); }
-        }
-        .coc-log-entry {
-            animation: cocLogSlideIn 0.22s ease-out both;
-        }
-
-        /* Ambient Entity Idle Breathing & Boss Aura */
+        /* Ambient Entity Idle Breathing, Flying Hover & Boss Aura */
         @keyframes cocEntityIdle {
-            0%, 100% { transform: translateY(0) scale(1); }
-            50%      { transform: translateY(-2.5px) scale(1.04); }
+            0%, 100% { transform: translateY(0) scale(1.04, 0.94) rotate(-1.5deg); }
+            50%      { transform: translateY(-7px) scale(0.96, 1.07) rotate(1.5deg); }
+        }
+        @keyframes cocIdleEnemy {
+            0%, 100% { transform: translateY(0) scale(1.05, 0.92) rotate(2deg); }
+            50%      { transform: translateY(-7px) scale(0.95, 1.08) rotate(-2deg); }
+        }
+        @keyframes cocShadowPulse {
+            0%, 100% { transform: scale(1.06, 1.04); opacity: 0.78; }
+            50%      { transform: scale(0.84, 0.86); opacity: 0.48; }
+        }
+        @keyframes cocShadowFly {
+            0%, 100% { transform: scale(0.74); opacity: 0.56; }
+            50%      { transform: scale(0.54); opacity: 0.34; }
         }
         .coc-entity-idle {
-            display: inline-block;
-            animation: cocEntityIdle 2.4s ease-in-out infinite;
-            will-change: transform;
+            animation: cocEntityIdle 1.85s ease-in-out infinite;
+            transform-origin: center bottom;
+        }
+        .coc-entity-idle.coc-idle-enemy {
+            animation: cocIdleEnemy 1.65s ease-in-out infinite;
+        }
+
+        @keyframes cocEntityFly {
+            0%, 100% { transform: translateY(-10px) scale(1.02) rotate(-2deg); }
+            50%      { transform: translateY(-21px) scale(1.06) rotate(2deg); }
         }
 
         @keyframes cocBossAura {
-            0%, 100% { box-shadow: inset 0 0 10px rgba(239, 68, 68, 0.55), 0 0 8px rgba(220, 38, 38, 0.45); }
-            50%      { box-shadow: inset 0 0 18px rgba(250, 204, 21, 0.75), 0 0 14px rgba(239, 68, 68, 0.75); }
+            0%, 100% { box-shadow: inset 0 0 14px rgba(239, 68, 68, 0.65), 0 0 10px rgba(220, 38, 38, 0.45); }
+            50%      { box-shadow: inset 0 0 22px rgba(250, 204, 21, 0.85), 0 0 18px rgba(239, 68, 68, 0.78); }
         }
         .grid-cell.coc-boss-aura {
             animation: cocBossAura 2.2s ease-in-out infinite;
-            border-color: rgba(250, 204, 21, 0.75);
+            border-color: rgba(250, 204, 21, 0.85);
+        }
+
+        /* Standee Hit Flash & Recoil */
+        @keyframes cocStandeeHit {
+            0%   { transform: translate(0, 0) scale(1); filter: brightness(1); }
+            20%  { transform: translate(-7px, -4px) scale(1.12, 0.88); filter: brightness(2.4) saturate(0.2); }
+            55%  { transform: translate(6px, 2px) scale(0.94, 1.06); filter: brightness(1.4); }
+            100% { transform: translate(0, 0) scale(1); filter: brightness(1); }
+        }
+        .coc-standee-hit {
+            animation: cocStandeeHit 0.30s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
         }
 
         /* Hit Shake, Grid Micro-Shake & Level-Up Flash */
@@ -835,12 +1107,12 @@
         }
 
         @keyframes cocGridShake {
-            0%   { transform: translate(0, 0); }
-            20%  { transform: translate(-6px, 3px); }
-            40%  { transform: translate(6px, -3px); }
-            60%  { transform: translate(-4px, -2px); }
-            80%  { transform: translate(4px, 2px); }
-            100% { transform: translate(0, 0); }
+            0%   { transform: translate(var(--board-pan-x, 0px), var(--board-pan-y, 0px)) rotateX(var(--board-rx)) rotateZ(var(--board-rz)) scale(var(--board-scale)) translate(0, 0); }
+            20%  { transform: translate(var(--board-pan-x, 0px), var(--board-pan-y, 0px)) rotateX(var(--board-rx)) rotateZ(var(--board-rz)) scale(var(--board-scale)) translate(-6px, 3px); }
+            40%  { transform: translate(var(--board-pan-x, 0px), var(--board-pan-y, 0px)) rotateX(var(--board-rx)) rotateZ(var(--board-rz)) scale(var(--board-scale)) translate(6px, -3px); }
+            60%  { transform: translate(var(--board-pan-x, 0px), var(--board-pan-y, 0px)) rotateX(var(--board-rx)) rotateZ(var(--board-rz)) scale(var(--board-scale)) translate(-4px, -2px); }
+            80%  { transform: translate(var(--board-pan-x, 0px), var(--board-pan-y, 0px)) rotateX(var(--board-rx)) rotateZ(var(--board-rz)) scale(var(--board-scale)) translate(4px, 2px); }
+            100% { transform: translate(var(--board-pan-x, 0px), var(--board-pan-y, 0px)) rotateX(var(--board-rx)) rotateZ(var(--board-rz)) scale(var(--board-scale)) translate(0, 0); }
         }
         .coc-grid-shake {
             animation: cocGridShake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
@@ -856,13 +1128,15 @@
         }
 
         /* Respect user OS Reduced-Motion setting */
-        @media (prefers-reduced-motion: reduce) {
-            .coc-entity-idle,
-            .coc-view-enter,
-            .coc-log-entry,
-            .coc-boss-aura {
-                animation: none !important;
-            }
+        /* User-controlled FX toggle (replaces forced OS reduced-motion blackout) */
+        body.coc-vfx-off .coc-entity-idle,
+        body.coc-vfx-off .coc-ground-shadow,
+        body.coc-vfx-off .coc-flying .coc-entity-body,
+        body.coc-vfx-off .coc-ambient-mote,
+        body.coc-vfx-off .coc-view-enter,
+        body.coc-vfx-off .coc-log-entry,
+        body.coc-vfx-off .coc-boss-aura {
+            animation: none !important;
         }
     </style>
 </head>
@@ -1108,57 +1382,57 @@
     <!-- GAME WRAPPER: Sidebar Stats, Main Viewport & Combat/Event Log       -->
     <!-- =================================================================== -->
     <div id="game-wrapper">
-        <div id="game-container" class="relative w-full max-w-6xl md:h-screen md:max-h-[900px] flex flex-col md:flex-row border-2 rounded-lg shadow-2xl">
+        <div id="game-container" class="relative w-full max-w-6xl md:h-full md:max-h-[900px] flex flex-col md:flex-row border-2 rounded-lg shadow-2xl overflow-hidden">
 
             <button type="button" id="skip-tutorial-btn" class="hidden absolute top-2 right-2 btn btn-action z-30">Skip Tutorial</button>
 
             <!-- Left Sidebar: Character Summary, Equipment & Quick Actions -->
-            <aside class="w-full md:w-1/4 bg-slate-800 rounded-l-lg flex flex-col">
-                <section id="stats-view" class="p-6 flex-grow overflow-y-auto inventory-scrollbar">
+            <aside class="w-full md:w-1/4 md:h-full min-h-0 bg-slate-800 rounded-l-lg flex flex-col overflow-hidden">
+                <section id="stats-view" class="p-3 flex-grow min-h-0 overflow-hidden flex flex-col">
                     <div id="stats-screen-tutorial-target">
-                        <h2 id="player-name" class="font-medieval text-2xl text-center mb-1">Player Name</h2>
-                        <p id="player-details" class="text-center text-sm text-gray-400 mb-4">Gender | Race</p>
+                        <h2 id="player-name" class="font-medieval text-xl leading-tight text-center mb-0.5">Player Name</h2>
+                        <p id="player-details" class="text-center text-xs text-gray-400 leading-tight mb-2">Gender | Race</p>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-2 text-center mb-4">
+                    <div class="grid grid-cols-2 gap-1 text-center mb-2">
                         <div>
-                            <p class="font-bold text-lg" id="player-level">1</p>
-                            <p class="text-xs text-gray-400">Level</p>
+                            <p class="font-bold text-base leading-tight" id="player-level">1</p>
+                            <p class="text-[11px] text-gray-400">Level</p>
                         </div>
                         <div>
-                            <p class="font-bold text-lg" id="player-gold">100</p>
-                            <p class="text-xs text-gray-400">Gold</p>
+                            <p class="font-bold text-base leading-tight" id="player-gold">100</p>
+                            <p class="text-[11px] text-gray-400">Gold</p>
                         </div>
                     </div>
 
                     <!-- Vitals Bars -->
                     <div id="vitals-tutorial-target">
-                        <div class="mb-2">
-                            <p class="text-xs text-gray-400 flex justify-between"><span>HP</span><span id="player-hp-text">50 / 50</span></p>
-                            <div class="w-full bg-gray-600 rounded-full h-2.5">
-                                <div id="player-hp-bar" class="bg-red-600 h-2.5 rounded-full" style="width: 100%"></div>
+                        <div class="mb-1.5">
+                            <p class="text-[11px] text-gray-400 flex justify-between"><span>HP</span><span id="player-hp-text">50 / 50</span></p>
+                            <div class="w-full bg-gray-600 rounded-full h-2">
+                                <div id="player-hp-bar" class="bg-red-600 h-2 rounded-full" style="width: 100%"></div>
                             </div>
                         </div>
-                        <div class="mb-2">
-                            <p class="text-xs text-gray-400 flex justify-between"><span>MP</span><span id="player-mp-text">50 / 50</span></p>
-                            <div class="w-full bg-gray-600 rounded-full h-2.5">
-                                <div id="player-mp-bar" class="bg-blue-600 h-2.5 rounded-full" style="width: 100%"></div>
+                        <div class="mb-1.5">
+                            <p class="text-[11px] text-gray-400 flex justify-between"><span>MP</span><span id="player-mp-text">50 / 50</span></p>
+                            <div class="w-full bg-gray-600 rounded-full h-2">
+                                <div id="player-mp-bar" class="bg-blue-600 h-2 rounded-full" style="width: 100%"></div>
                             </div>
                         </div>
-                        <div class="mb-4">
-                            <p class="text-xs text-gray-400 flex justify-between"><span>XP</span><span id="player-xp-text">0 / 100</span></p>
-                            <div class="w-full bg-gray-600 rounded-full h-2.5">
-                                <div id="player-xp-bar" class="bg-yellow-400 h-2.5 rounded-full" style="width: 0%"></div>
+                        <div class="mb-1">
+                            <p class="text-[11px] text-gray-400 flex justify-between"><span>XP</span><span id="player-xp-text">0 / 100</span></p>
+                            <div class="w-full bg-gray-600 rounded-full h-2">
+                                <div id="player-xp-bar" class="bg-yellow-400 h-2 rounded-full" style="width: 0%"></div>
                             </div>
                         </div>
                     </div>
 
-                    <hr class="border-gray-600 my-4">
+                    <hr class="border-gray-600 my-2">
 
                     <!-- Equipped Gear -->
                     <div id="equipment-tutorial-target">
-                        <h3 class="font-bold text-lg mb-2 text-yellow-300">Equipment</h3>
-                        <div class="space-y-2 text-sm">
+                        <h3 class="font-bold text-sm mb-1 text-yellow-300">Equipment</h3>
+                        <div class="space-y-1 text-xs leading-snug">
                             <p><strong>Weapon:</strong> <span id="equipped-weapon"></span></p>
                             <p><strong>Catalyst:</strong> <span id="equipped-catalyst"></span></p>
                             <p><strong>Armor:</strong> <span id="equipped-armor"></span></p>
@@ -1167,12 +1441,12 @@
                         </div>
                     </div>
 
-                    <hr class="border-gray-600 my-4">
+                    <hr class="border-gray-600 my-2">
 
                     <!-- Active Quests -->
                     <div id="quests-tutorial-target">
-                        <h3 class="font-bold text-lg mb-2 text-yellow-300">Quests</h3>
-                        <div class="space-y-2 text-sm">
+                        <h3 class="font-bold text-sm mb-1 text-yellow-300">Quests</h3>
+                        <div class="space-y-1 text-xs leading-snug">
                             <p id="quest-tracker" class="text-amber-300"></p>
                             <p id="legacy-quest-tracker" class="text-purple-400"></p>
                         </div>
@@ -1180,31 +1454,31 @@
                 </section>
 
                 <!-- Sidebar Footer Navigation -->
-                <div id="inv-char-buttons-tutorial-target" class="px-6 pb-6 pt-4 border-t border-gray-600 flex flex-col gap-2">
-                    <button type="button" id="inventory-btn" onclick="gameState.currentView !== 'inventory' ? renderInventory() : returnFromInventory()" class="btn btn-primary w-full">Inventory</button>
-                    <button type="button" id="character-sheet-btn" onclick="gameState.currentView !== 'character_sheet' ? renderCharacterSheet() : returnFromInventory()" class="btn btn-primary w-full">Character</button>
+                <div id="inv-char-buttons-tutorial-target" class="px-3 pb-2.5 pt-2 border-t border-gray-600 grid grid-cols-2 gap-2 flex-shrink-0">
+                    <button type="button" id="inventory-btn" onclick="gameState.currentView !== 'inventory' ? renderInventory() : returnFromInventory()" class="btn btn-primary w-full py-1.5 text-sm">Inventory</button>
+                    <button type="button" id="character-sheet-btn" onclick="gameState.currentView !== 'character_sheet' ? renderCharacterSheet() : returnFromInventory()" class="btn btn-primary w-full py-1.5 text-sm">Character</button>
                 </div>
             </aside>
 
             <!-- Right Main Area: Persistent Top Controls, Dynamic View & Game Log -->
-            <main class="w-full md:w-3/4 flex flex-col p-4">
-                <div id="persistent-buttons" class="flex justify-end gap-4 z-20 mb-2">
-                    <button type="button" onclick="renderSettingsMenu(gameState.currentView)" class="btn btn-primary !p-2 !rounded-full w-10 h-10 !border-2 flex items-center justify-center" aria-label="Settings" title="Settings">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <main class="w-full md:w-3/4 md:h-full min-h-0 flex flex-col p-3 overflow-hidden">
+                <div id="persistent-buttons" class="flex justify-end gap-3 z-20 mb-1.5 flex-shrink-0">
+                    <button type="button" onclick="renderSettingsMenu(gameState.currentView)" class="btn btn-primary !p-1.5 !rounded-full w-9 h-9 !border-2 flex items-center justify-center" aria-label="Settings" title="Settings">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="3"></circle>
                             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                         </svg>
                     </button>
-                    <button type="button" onclick="exitGame()" class="btn btn-action !p-2 !rounded-full w-10 h-10 !border-2 text-xl leading-none flex items-center justify-center" aria-label="Leave Game" title="Leave Game">
+                    <button type="button" onclick="exitGame()" class="btn btn-action !p-1.5 !rounded-full w-9 h-9 !border-2 text-lg leading-none flex items-center justify-center" aria-label="Leave Game" title="Leave Game">
                         &times;
                     </button>
                 </div>
 
                 <!-- Dynamic Game Viewport -->
-                <div id="main-view" class="bg-slate-900/50 rounded-lg flex-grow flex items-center justify-center p-6 min-h-[300px] md:min-h-0 overflow-y-auto inventory-scrollbar"></div>
+                <div id="main-view" class="bg-slate-900/50 rounded-lg flex-grow flex items-center justify-center p-4 min-h-[260px] md:min-h-0 overflow-y-auto inventory-scrollbar"></div>
 
                 <!-- Scrollable Event & Combat Log -->
-                <div id="game-log-container" class="h-48 mt-4 bg-black/30 p-4 rounded-lg flex flex-col flex-shrink-0">
+                <div id="game-log-container" class="h-36 lg:h-40 mt-2.5 bg-black/30 p-3 rounded-lg flex flex-col flex-shrink-0">
                     <div id="game-log" class="flex-grow overflow-y-auto inventory-scrollbar pr-1"></div>
                 </div>
             </main>
@@ -1387,9 +1661,23 @@
     </template>
 
     <template id="template-battle">
-        <div class="flex flex-col justify-center items-center">
-            <div id="battle-grid" class="grid gap-1 w-full max-w-sm aspect-square mb-4"></div>
-            <div id="battle-actions" class="grid grid-cols-3 gap-3 justify-items-center w-full max-w-lg"></div>
+        <div class="w-full h-full flex flex-col justify-between items-center py-1 gap-1.5 overflow-hidden">
+            <div id="battle-stage" data-camera="2.5d">
+                <div id="battle-camera-controls">
+                    <button type="button" class="camera-mode-btn" data-cam="2.5d" onclick="setBattleCameraMode('2.5d')" title="2.5D Tactical Diorama">2.5D</button>
+                    <button type="button" class="camera-mode-btn" data-cam="iso" onclick="setBattleCameraMode('iso')" title="Isometric 2.5D Diamond">ISO</button>
+                    <button type="button" class="camera-mode-btn" data-cam="2d" onclick="setBattleCameraMode('2d')" title="Classic Top-Down 2D">2D</button>
+                    <span class="w-px h-3.5 bg-slate-600/70 self-center mx-0.5"></span>
+                    <button type="button" class="camera-mode-btn" onclick="zoomBattlefield(-0.2)" title="Zoom Out (Mouse Wheel)">−</button>
+                    <button type="button" id="battle-zoom-readout" class="camera-mode-btn" onclick="resetBattlefieldZoom()" title="Reset Zoom & Pan">100%</button>
+                    <button type="button" class="camera-mode-btn" onclick="zoomBattlefield(0.2)" title="Zoom In (Mouse Wheel)">+</button>
+                    <span class="w-px h-3.5 bg-slate-600/70 self-center mx-0.5"></span>
+                    <button type="button" id="battle-vfx-toggle-btn" class="camera-mode-btn active" onclick="toggleBattleAnimations()" title="Toggle Battle Animations">FX</button>
+                </div>
+                <div id="battle-ambient-fx"></div>
+                <div id="battle-grid" class="grid gap-1"></div>
+            </div>
+            <div id="battle-actions" class="grid grid-cols-3 gap-1.5 justify-items-center w-full max-w-lg z-40 flex-shrink-0"></div>
         </div>
     </template>
 
@@ -1397,13 +1685,14 @@
     <!-- SCRIPTS (Load Order: Static Data -> Helpers -> Core -> UI & Entry)  -->
     <!-- =================================================================== -->
     <!-- Static Data Tables -->
-    <script src="game_data.js"></script>
-    <script src="player_data.js"></script>
-    <script src="skill_tree.js"></script>
-    <script src="Items.js"></script>
-    <script src="recipe_data.js"></script>
-    <script src="casino_data.js"></script>
-    <script src="dialogue.js"></script>
+    <script src="data_game.js"></script>
+    <script src="data_player.js"></script>
+    <script src="data_skilltree.js"></script>
+    <script src="data_items.js"></script>
+    <script src="data_recipe.js"></script>
+    <script src="data_casino.js"></script>
+    <script src="data_dialogue.js"></script>
+    <script src="data_bestiary.js"></script>
 
     <!-- Helpers & Core Engine -->
     <script src="ui_helpers.js"></script>

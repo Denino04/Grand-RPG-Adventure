@@ -46,6 +46,10 @@ function generateLoot(enemy) {
     if (!enemy?.lootTable) return;
 
     const weapon = player.equippedWeapon || WEAPONS['fists'];
+    const masteryLootBonus = (enemy.speciesData?.key && typeof player.getBestiaryMasteryBonus === 'function')
+        ? player.getBestiaryMasteryBonus(enemy.speciesData.key).loot
+        : 0;
+
     for (const itemKey in enemy.lootTable) {
         const baseChance = enemy.lootTable[itemKey];
         const details = getItemDetails(itemKey);
@@ -53,6 +57,7 @@ function generateLoot(enemy) {
         let finalChance = baseChance + luckBonus;
 
         if (player.foodBuffs?.loot_chance) finalChance *= player.foodBuffs.loot_chance.value;
+        if (masteryLootBonus > 0) finalChance *= (1 + masteryLootBonus);
 
         const isGear = Boolean(WEAPONS[itemKey] || ARMOR[itemKey] || SHIELDS[itemKey] || CATALYSTS[itemKey]);
         if (weapon.effect?.lootBonus && isGear) finalChance *= 2.0;
@@ -100,24 +105,52 @@ function checkBattleStatus(isReaction = false) {
             addToLog("Divine Blessing prevents the undead from rising!", "text-yellow-300");
         }
 
-        if (!revived) {
-            defeated.push(enemy);
-            if (enemy === gameState.markedTarget) gameState.markedTarget = null;
-            currentEnemies.splice(i, 1);
+        if (revived) {
+            renderBattleGrid();
+            continue;
         }
+
+        if (player.statusEffects?.swallowed?.source === enemy) {
+            delete player.statusEffects.swallowed;
+            addToLog("Your captor has fallen! You crawl free.", "text-green-400");
+        }
+        if (gameState.markedTarget === enemy) gameState.markedTarget = null;
+        if (player.npcAlly?.npcAllyMarkedTarget === enemy) player.npcAlly.npcAllyMarkedTarget = null;
+
+        defeated.push(enemy);
+        currentEnemies.splice(i, 1);
     }
 
-    if (defeated.length > 0 && preTrainingState === null) {
+    if (defeated.length > 0) {
+        renderBattleGrid();
         defeated.forEach(enemy => {
-            addToLog(`You have defeated ${enemy.name}!`, 'text-green-400 font-bold');
-            // Expedition bosses get 5x rewards; Olympus Mons bosses already have custom 10k/25k base rewards
-            const mult = (enemy.isBoss && !gameState.isDungeon) ? 5 : 1;
-            const speciesKey = enemy.speciesData?.key;
+            addToLog(`<span class="font-bold text-green-400">${enemy.name} has been defeated!</span>`);
+            if (preTrainingState !== null) return;
 
-            // Track slain monsters for Training Grounds
+            const speciesKey = enemy.speciesData?.key;
+            if (speciesKey === 'obsidian_pillar' || speciesKey === 'aurum_aegis_copy') return;
+
+            const mult = (enemy.isBoss && !gameState.isDungeon) ? 5 : 1;
+
+            // Track slain monsters & Bestiary Research Points
             if (speciesKey) {
                 player.slainMonsters = player.slainMonsters || {};
                 player.slainMonsters[speciesKey] = (player.slainMonsters[speciesKey] || 0) + 1;
+
+                if (typeof recordBestiaryKill === 'function') {
+                    const bUpdate = recordBestiaryKill(enemy, player);
+                    if (bUpdate) {
+                        if (bUpdate.discoveredElement && !bUpdate.isBoss) {
+                            addToLog(`📖 Bestiary Variant Logged: <span class="font-bold text-cyan-300">${capitalize(bUpdate.discoveredElement)} ${bUpdate.speciesName}</span> (+${BESTIARY_CONFIG.variantDiscoveryBonus} RP)!`, 'text-cyan-200 text-xs');
+                        }
+                        if (bUpdate.newTier > bUpdate.oldTier) {
+                            addToLog(`📚 Bestiary Updated: <span class="font-bold text-yellow-300">${bUpdate.speciesName}</span> reached <span class="font-bold text-purple-300">Tier ${bUpdate.newTier} (${bUpdate.tierVoice})</span>!`, 'text-purple-200 font-bold');
+                        }
+                        if (bUpdate.justMastered) {
+                            addToLog(`🏆 TIER 5 RESEARCH COMPLETE: <span class="font-bold text-amber-300">${bUpdate.speciesName}</span>! Return to Town Square and speak with Betty to claim your Mastery Keepsake!`, 'text-amber-300 font-bold title-glow');
+                        }
+                    }
+                }
             }
 
             // Progression Keys (Blacksmith / Sage Tower)
@@ -164,6 +197,10 @@ function checkBattleStatus(isReaction = false) {
             if (player.isSkillActive('trickshot_rune') && player.skillToggles?.['daggershot_rune']) {
                 goldMult += 0.15;
                 xpMult += 0.15;
+            }
+            if (speciesKey && typeof player.getBestiaryMasteryBonus === 'function') {
+                const masteryGold = player.getBestiaryMasteryBonus(speciesKey).gold;
+                if (masteryGold > 0) goldMult += masteryGold;
             }
 
             const goldDrop = Math.floor((enemy.goldReward || 0) * mult * goldMult);
@@ -722,7 +759,7 @@ async function enemyTurn() {
         if (canAct) {
             if (player.statusEffects.swallowed && player.statusEffects.swallowed.source === enemy) {
                 addToLog(`${enemy.name} is busy... digesting.`, 'text-red-600');
-                enemy._performAttack(player);
+                await enemy._performAttack(player);
             } else {
                 await enemy.attack(player);
             }
@@ -745,7 +782,7 @@ async function enemyTurn() {
         }
 
         if (!gameState.battleEnded) {
-            await new Promise(r => setTimeout(r, Math.max(50, 150 - (currentEnemies.length * 30))));
+            await new Promise(r => setTimeout(r, Math.max(140, 260 - (currentEnemies.length * 25))));
         }
     }
 

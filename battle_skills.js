@@ -404,6 +404,9 @@ async function executeActiveSkill(skillId, target, variableCost = null) {
         let dmg = Math.floor(roll.total * (1 + statBonus / 20)) + Math.floor(statBonus / 5);
         if (player.equippedCatalyst.effect?.elemental_boost === 'wind') dmg = Math.floor(dmg * 1.15);
 
+        if (typeof animateMagicAttack === 'function') {
+            await animateMagicAttack(player, target, { element: 'wind' });
+        }
         const res = target.takeDamage(dmg, { element: 'wind', isMagic: true }, player);
         addToLog(`${target.name} is blasted for <span class="font-bold text-cyan-300">${res.damageDealt}</span> damage!`);
         if (target.isAlive()) {
@@ -509,6 +512,9 @@ async function executeActiveSkill(skillId, target, variableCost = null) {
         const magicDmg = Math.floor(roll.total * (1 + statBonus / 20)) + Math.floor(statBonus / 5);
 
         if (target.isAlive?.() && target.speciesData) {
+            if (typeof animateMagicAttack === 'function') {
+                await animateMagicAttack(player, target, { element: 'fire', isAoE: true, aoeRadius: 1 });
+            }
             const res = target.takeDamage(magicDmg, { element: 'fire', isMagic: true }, player);
             addToLog(`The geode strikes ${target.name} for <span class="font-bold text-orange-300">${res.damageDealt}</span> damage!`, "text-orange-200");
         }
@@ -653,6 +659,9 @@ async function executeActiveSkill(skillId, target, variableCost = null) {
         dmg = applyVoltaicMomentum(dmg, 'lightning');
 
         if (target?.isAlive?.()) {
+            if (typeof animateMagicAttack === 'function') {
+                await animateMagicAttack(player, target, { element: 'lightning' });
+            }
             applyStatusEffect(target, 'conductive_pollen', {
                 name: "Conductive Pollen", duration: 4, icon: '🌸',
                 description: "Lightning Dmg Taken +25%", elemental_vuln: { amount: 0.25 }
@@ -878,6 +887,9 @@ async function executeActiveSkill(skillId, target, variableCost = null) {
         let totalDamage = Math.floor(roll.total * (1 + statBonus / 20)) + Math.floor(statBonus / 5) + hpCost;
         if (player.skillToggles?.['mana_overload']) totalDamage = Math.floor(totalDamage * 1.5);
 
+        if (typeof animateMagicAttack === 'function') {
+            await animateMagicAttack(player, target, { element: 'void' });
+        }
         const res = target.takeDamage(totalDamage, { element: 'void', isMagic: true, ignore_defense: 0.20 }, player);
         addToLog(`Nullity Sphere deals <span class="font-bold text-purple-300">${res.damageDealt}</span> Void damage!`);
         if (player.skillToggles?.['oblivions_hunger'] && target.isAlive()) {
@@ -1666,6 +1678,9 @@ async function executeActiveSkill(skillId, target, variableCost = null) {
         if (!shield || shield.name === 'None') { addToLog("You need a shield!", "text-red-400"); refundCost(); return; }
         const totalDmg = Math.max(1, Math.floor(((shield.defense || 0) + player.physicalDamageBonus) * activeArtMultiplier));
         addToLog(`${player.name} slams their shield into ${target.name}!`, "text-yellow-300 font-bold");
+        if (typeof animateMeleeAttack === 'function') {
+            await animateMeleeAttack(player, target, { style: 'bludgeon', element: player.shieldElement || 'physical' });
+        }
         target.takeDamage(totalDmg, { element: 'physical' }, player);
         if (target.isAlive()) await applyKnockback(target, player, 1);
         checkBattleStatus(true);
@@ -1692,6 +1707,9 @@ async function executeActiveSkill(skillId, target, variableCost = null) {
 
         const totalDmg = Math.max(1, Math.floor(((shield.defense || 0) + player.physicalDamageBonus) * activeArtMultiplier));
         addToLog(`${player.name} hurls their shield!`, "text-teal-300 font-bold");
+        if (typeof animateRangedProjectile === 'function') {
+            await animateRangedProjectile(player, target, { element: player.shieldElement || 'physical' });
+        }
         targets.forEach(t => {
             t.takeDamage(totalDmg, { element: 'physical' }, player);
             applyStatusEffect(t, 'rooted', { duration: 2 }, player.name);

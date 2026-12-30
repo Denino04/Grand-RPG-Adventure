@@ -68,6 +68,9 @@ class Player extends Entity {
         this.killsSinceLevel4 = 0;
         this.killsSinceLevel7 = 0;
         this.slainMonsters = {};
+        this.bestiaryResearch = {};
+        this.bestiaryVariants = {};
+        this.bestiaryMasteryClaimed = {};
         this.unlocks = {
             blacksmith: false,
             sageTower: false,
@@ -302,6 +305,28 @@ class Player extends Entity {
         }
 
         return true;
+    }
+
+    /**
+     * Checks whether the player owns the Tier 5 Bestiary Mastery Keepsake for `speciesKey`.
+     */
+    hasBestiaryMastery(speciesKey) {
+        if (!speciesKey || typeof BESTIARY_DATA === 'undefined') return false;
+        const relicKey = BESTIARY_DATA[speciesKey]?.relicKey;
+        if (relicKey && (this.inventory?.items?.[relicKey] || 0) > 0) return true;
+        return Boolean(this.bestiaryMasteryClaimed?.[speciesKey]);
+    }
+
+    /**
+     * Returns the passive Tier 5 Mastery bonus (+5% mobs / +10% bosses) for `speciesKey`.
+     */
+    getBestiaryMasteryBonus(speciesKey) {
+        if (!this.hasBestiaryMastery(speciesKey) || typeof BESTIARY_CONFIG === 'undefined') {
+            return { damage: 0, loot: 0, gold: 0 };
+        }
+        return isBestiaryBossSpecies(speciesKey)
+            ? BESTIARY_CONFIG.masteryBonus.boss
+            : BESTIARY_CONFIG.masteryBonus.mob;
     }
 
     /**
@@ -1810,6 +1835,9 @@ class Drone extends Entity {
         calcLog.steps.push({ description: "Drone Int Multiplier", value: `x${statMultiplier.toFixed(2)}`, result: damage });
 
         addToLog(`${this.name} fires a beam at ${target.name}!`);
+        if (typeof animateMagicAttack === 'function') {
+            animateMagicAttack(this, target, { element: 'lightning' });
+        }
         calcLog.steps.push({ description: "=== DEFENSE ===", value: "", result: "" });
 
         const damageResult = target.takeDamage(damage, { isMagic: true, element: 'none' });
@@ -2325,11 +2353,11 @@ class NpcAlly extends Entity {
             distance = Math.abs(this.x - target.x) + Math.abs(this.y - target.y);
         }
 
-        if (distance <= weaponRange) this._performAttack(target);
+        if (distance <= weaponRange) await this._performAttack(target);
         else addToLog(`${this.name} cannot reach ${target.name}.`);
     }
 
-    _performAttack(target) {
+    async _performAttack(target) {
         if (!target || !target.isAlive()) return;
 
         const weapon = this.equippedWeapon || WEAPONS['fists'];
@@ -2363,17 +2391,21 @@ class NpcAlly extends Entity {
             if (weapon.effect?.critChance) critChance += weapon.effect.critChance;
             if (this.rollForEffect(critChance, 'Ally Attack Crit')) {
                 damage = Math.floor(damage * (weapon.effect?.critMultiplier || 1.5));
-                messageLog.push('CRITICAL HIT!');
+                messageLog.push("CRITICAL HIT!");
             }
         }
 
-        if (weapon.class === 'Thrusting Sword') attackEffects.armorPierce = 0.2;
-        if (weapon.effect?.armorPierce) attackEffects.armorPierce = (attackEffects.armorPierce || 0) + weapon.effect.armorPierce;
+        if (target.x !== this.x) this.facing = target.x > this.x ? 1 : -1;
+        const aDist = Math.abs(this.x - target.x) + Math.abs(this.y - target.y);
+        const aEl = (this.weaponElement && this.weaponElement !== 'none') ? this.weaponElement : 'physical';
+        const aStyle = typeof getWeaponAttackStyle === 'function'
+            ? getWeaponAttackStyle(weapon, aDist)
+            : (aDist > 1 ? 'projectile' : 'slash');
 
-        if (Math.abs(this.x - target.x) + Math.abs(this.y - target.y) > 1 && typeof animateProjectile === 'function') {
-            animateProjectile(this, target, this.weaponElement || 'physical');
-        } else if (typeof animateAttackLunge === 'function') {
-            animateAttackLunge(this, target);
+        if (aStyle === 'projectile' && typeof animateRangedProjectile === 'function') {
+            await animateRangedProjectile(this, target, { element: aEl });
+        } else if (typeof animateMeleeAttack === 'function') {
+            await animateMeleeAttack(this, target, { style: aStyle, element: aEl });
         }
 
         const { damageDealt } = target.takeDamage(damage, attackEffects, this);
@@ -2747,8 +2779,8 @@ class NpcAlly extends Entity {
             addToLog(`${this.name}'s void spell distorts reality! (Ignores 20% Def)`, 'text-purple-500');
         }
 
-        if (typeof animateProjectile === 'function') {
-            await animateProjectile(this, target, spellData.element);
+        if (typeof animateMagicAttack === 'function') {
+            await animateMagicAttack(this, target, { element: spellData.element, isAoE: spellData.type === 'aoe' });
         }
 
         const { damageDealt } = target.takeDamage(damage, spellEffects, this);

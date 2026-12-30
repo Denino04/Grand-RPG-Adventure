@@ -261,6 +261,7 @@ async function movePlayer(x, y) {
 
         const prevX = player.x;
         const prevY = player.y;
+        if (nextStep.x !== prevX) player.facing = nextStep.x > prevX ? 1 : -1;
         player.x = nextStep.x;
         player.y = nextStep.y;
         player.tilesMovedThisTurn++;
@@ -381,15 +382,12 @@ async function movePlayer(x, y) {
         await triggerSlipstreamKnockback(player.x, player.y);
     }
 
-    checkBattleStatus(true);
+    renderBattleGrid();
+    if (!gameState.battleEnded) checkBattleStatus(true);
     finalizePlayerAction();
 }
 
-// =============================================================================
-// SECTION 3: OBSTACLE & FOLLOW-UP ATTACKS
-// =============================================================================
-
-function performAttackOnObstacle(obstacle) {
+async function performAttackOnObstacle(obstacle) {
     const range = _getPlayerWeaponRange();
     if (Math.abs(player.x - obstacle.x) + Math.abs(player.y - obstacle.y) > range) {
         addToLog("You are too far away to attack the obstacle!", 'text-red-400');
@@ -399,6 +397,16 @@ function performAttackOnObstacle(obstacle) {
 
     gameState.isPlayerTurn = false;
     addToLog("You attack the obstacle!", "text-yellow-300");
+
+    const weapon = player.equippedWeapon || WEAPONS['fists'];
+    const obsDist = Math.abs(player.x - obstacle.x) + Math.abs(player.y - obstacle.y);
+    const atkStyle = typeof getWeaponAttackStyle === 'function' ? getWeaponAttackStyle(weapon, obsDist) : 'slash';
+    const atkEl = (player.weaponElement && player.weaponElement !== 'none') ? player.weaponElement : 'physical';
+    if (atkStyle === 'projectile' && typeof animateRangedProjectile === 'function') {
+        await animateRangedProjectile(player, obstacle, { element: atkEl });
+    } else if (typeof animateMeleeAttack === 'function') {
+        await animateMeleeAttack(player, obstacle, { style: atkStyle, element: atkEl });
+    }
 
     obstacle.hp -= 1;
     if (obstacle.hp <= 0) {
@@ -893,6 +901,14 @@ async function performAttack(targetOrIndex, options = {}) {
         damage = Math.floor(damage * weapon.effect.bonusVsLegendary);
         calcLog.steps.push({ description: "Giant Slayer", value: `x${weapon.effect.bonusVsLegendary}`, result: damage });
     }
+    if (isEntity && target.speciesData?.key && typeof player.getBestiaryMasteryBonus === 'function') {
+        const masteryDmg = player.getBestiaryMasteryBonus(target.speciesData.key).damage;
+        if (masteryDmg > 0) {
+            const mMult = 1 + masteryDmg;
+            damage = Math.floor(damage * mMult);
+            calcLog.steps.push({ description: "Bestiary Mastery", value: `x${mMult.toFixed(2)}`, result: damage });
+        }
+    }
 
     // Item-Triggered Elemental Amplifiers (Oil Bomb, Pocket Cragblade, Artificial Light Stone)
     if (isEntity && attackEffects.element === 'fire' && target.statusEffects?.debuff_oiled) {
@@ -1130,13 +1146,18 @@ async function performAttack(targetOrIndex, options = {}) {
 
     if (isEntity) {
         calcLog.steps.push({ description: "=== DEFENSE ===", value: "", result: "" });
-
-        // Visual Attack Animation: Projectile for ranged attacks (dist > 1) or Melee Lunge
+        // Visual Attack Animation: Typed Melee (Slash/Pierce/Bludgeon) or Ranged Projectile, color-coded by element
+        if (target.x !== player.x) player.facing = target.x > player.x ? 1 : -1;
         const atkDist = Math.abs(player.x - target.x) + Math.abs(player.y - target.y);
-        if (atkDist > 1 && typeof animateProjectile === 'function') {
-            await animateProjectile(player, target, attackEffects.element || 'physical');
-        } else if (typeof animateAttackLunge === 'function') {
-            animateAttackLunge(player, target);
+        const atkEl = attackEffects.element && attackEffects.element !== 'none' ? attackEffects.element : 'physical';
+        const atkStyle = typeof getWeaponAttackStyle === 'function'
+            ? getWeaponAttackStyle(weapon, atkDist)
+            : (atkDist > 1 ? 'projectile' : 'slash');
+
+        if (atkStyle === 'projectile' && typeof animateRangedProjectile === 'function') {
+            await animateRangedProjectile(player, target, { element: atkEl, isCrit });
+        } else if (typeof animateMeleeAttack === 'function') {
+            await animateMeleeAttack(player, target, { style: atkStyle, element: atkEl, isCrit });
         }
 
         // Headless Executioner instant-kill check (skips normal takeDamage if triggered)
@@ -1217,6 +1238,236 @@ async function performAttack(targetOrIndex, options = {}) {
             calcLog.steps.push({ description: "Godslayer (True Dmg)", value: `+${godRes.damageDealt}`, result: finalDamage });
             if (target.hp <= 0 && attackEffects.element === 'light') {
                 target.killedByLight = true;
+            }
+        }
+    }
+
+    calcLog.finalDamage = finalDamage;
+    logDamageCalculation(calcLog);
+
+    // --- 10. POST-HIT PROCS, LIFESTEAL, GREASES & ON-HIT EFFECTS ---
+    if (isEntity && finalDamage > 0) {
+        // A. Lifesteal
+        const isUndeadOrConstruct = ['Undead', 'Construct'].includes(target.speciesData?.class);
+        if (!isUndeadOrConstruct) {
+            let lsPct = 0;
+            if (weapon.class === 'Reaper' && !player.skillToggles?.['force_switch_blade']) lsPct += 0.10;
+            if (weapon.effect?.lifesteal) lsPct += weapon.effect.lifesteal;
+            if (isFeastActive && !isChainAttack) lsPct += 0.05;
+            if (player.statusEffects.buff_crimson_penance?.lifesteal) lsPct += player.statusEffects.buff_crimson_penance.lifesteal;
+            if (player.statusEffects.buff_insatiable_void?.lifesteal) lsPct += player.statusEffects.buff_insatiable_void.lifesteal;
+            if (player.hasSkill('necrotic_ascension')) lsPct += 0.20;
+            if (player.isSkillActive('bloodcarver_dagger') && weapon.class === 'Dagger') lsPct *= 1.5;
+
+            let totalHeal = Math.floor(finalDamage * lsPct);
+            if (isFeastActive && !isChainAttack) totalHeal += Math.floor(player.maxHp * 0.05);
+            if (totalHeal > 0) {
+                player.hp = Math.min(player.maxHp, player.hp + totalHeal);
+                addToLog(`You drain <span class="font-bold text-green-400">${totalHeal}</span> HP.`, 'text-green-300 text-xs');
+                if (typeof animateTileHit === 'function') animateTileHit(player.x, player.y, { type: 'heal' });
+                updateStatsView();
+            }
+        }
+
+        // B. Weapon Specialty Effects
+        if (weapon.effect?.cleanseChance && player.rollForEffect(weapon.effect.cleanseChance, 'Weapon Cleanse')) {
+            const debuffs = Object.keys(player.statusEffects).filter(k => CLEANSABLE_DEBUFFS.includes(k));
+            if (debuffs.length > 0) {
+                debuffs.forEach(k => delete player.statusEffects[k]);
+                addToLog(`${weapon.name} purifies you of all ailments!`, 'text-yellow-200 font-bold');
+                updateStatsView();
+            }
+        }
+
+        if (target.isAlive()) {
+            if (weapon.effect?.toxicChance && player.rollForEffect(weapon.effect.toxicChance, 'Weapon Toxic')) {
+                const dmg = Math.max(1, Math.floor(target.maxHp * (target.isBoss ? 0.02 : 0.10)));
+                applyStatusEffect(target, 'toxic', { duration: 4, damage: dmg, source: player.name }, weapon.name);
+            }
+            if (weapon.effect?.petrifyChance && player.rollForEffect(weapon.effect.petrifyChance, 'Weapon Petrify')) {
+                applyStatusEffect(target, 'petrified', { duration: 1 }, weapon.name);
+            }
+
+            // Hammer innate 10% Stun + weapon paralyzeChance (Dwarven Warhammer, Earthshaker Hammer)
+            let hammerStunChance = weapon.class === 'Hammer' ? 0.10 : 0;
+            if (weapon.effect?.paralyzeChance) hammerStunChance += weapon.effect.paralyzeChance;
+            if (hammerStunChance > 0 && player.rollForEffect(hammerStunChance, 'Hammer Paralyze')) {
+                applyStatusEffect(target, 'paralyzed', { duration: 2 }, weapon.name);
+            }
+
+            // Poison & Paralysis Greases (uses totalLuck)
+            if (player.statusEffects.buff_poison_grease) {
+                const chance = (player.statusEffects.buff_poison_grease.poisonChance || 0.20) + (player.totalLuck * 0.005);
+                if (player.rollForEffect(chance, 'Poison Grease')) {
+                    const avgWepDmg = weapon.damage[0] * ((weapon.damage[1] + 1) / 2);
+                    const pDmg = Math.max(1, Math.floor(avgWepDmg * 0.25) + Math.floor(player.physicalDamageBonus * 0.10));
+                    applyStatusEffect(target, 'poison', { duration: 3, damage: pDmg, source: player.name }, 'Poison Grease');
+                }
+            }
+            if (player.statusEffects.buff_paralysis_grease) {
+                const chance = (player.statusEffects.buff_paralysis_grease.paralyzeChance || 0.20) + (player.totalLuck * 0.005);
+                if (player.rollForEffect(chance, 'Paralysis Grease')) {
+                    applyStatusEffect(target, 'paralyzed', { duration: 1 }, 'Paralysis Grease');
+                }
+            }
+
+            // Antspur Injection (Dex Toggle: 5 MP/hit, 35% Poisoning stack)
+            if (player.skillToggles?.['antspur_piercing'] && DEX_WEAPONS.includes(weapon.class)) {
+                if (player.mp >= 5) {
+                    player.mp -= 5;
+                    updateStatsView();
+                    if (player.rollForEffect(0.35, 'Antspur Poisoning')) applyPoisoningStack(target);
+                } else {
+                    player.skillToggles['antspur_piercing'] = false;
+                    addToLog("Antspur Injection deactivated (Insufficient MP).", "text-gray-400");
+                }
+            }
+
+            // Longsword Cruel Serration (Bleed)
+            if (weapon.class === 'Longsword' && player.isSkillActive('serrated_blade')) {
+                const bleedChance = isActiveSkill ? 0.20 : 0.10;
+                if (player.rollForEffect(bleedChance, 'Longsword Bleed')) {
+                    applyStatusEffect(target, 'bleeding', { duration: 3, damage: Math.max(2, Math.ceil(player.level / 2)) }, player.name);
+                }
+            }
+
+            // Earth Tectonic Edge (10% Paralyze)
+            if (player.skillToggles?.['tectonic_edge'] && player.rollForEffect(0.10, 'Tectonic Edge Paralyze')) {
+                applyStatusEffect(target, 'paralyzed', { duration: 1 }, 'Tectonic Edge');
+            }
+
+            // Void Entropy Edge (Void Erosion stacks, throttled to max 2/turn)
+            if (player.skillToggles?.['entropy_edge'] && (target._voidErosionGainedThisTurn || 0) < 2) {
+                target._voidErosionGainedThisTurn = (target._voidErosionGainedThisTurn || 0) + 1;
+                if (!target.statusEffects.void_erosion) {
+                    target.statusEffects.void_erosion = { name: "Void Erosion", duration: 4, stacks: 0, icon: '🟣' };
+                }
+                target.statusEffects.void_erosion.stacks = Math.min(5, target.statusEffects.void_erosion.stacks + 1);
+                target.statusEffects.void_erosion.duration = 4;
+            }
+
+            // Hammer Titan's Swing Knockback + Landslide Stance Chase
+            if (weapon.class === 'Hammer' && player.skillToggles?.['titan_swing']) {
+                const kbChance = player.isSkillActive('titans_range') ? 1.0 : 0.50;
+                if (player.rollForEffect(kbChance, 'Titan Swing Knockback')) {
+                    const oldTx = target.x;
+                    const oldTy = target.y;
+                    await applyKnockback(target, player, 1);
+                    if (player.isSkillActive('landslide_movement_arts') && (target.x !== oldTx || target.y !== oldTy) && target.isAlive()) {
+                        if (!isCellBlocked(oldTx, oldTy, false, _isPlayerFlying())) {
+                            player.x = oldTx;
+                            player.y = oldTy;
+                            renderBattleGrid();
+                            const chaseDmg = Math.max(1, Math.floor(finalDamage * 0.25));
+                            target.takeDamage(chaseDmg, { element: attackEffects.element }, player);
+                            addToLog(`Landslide Stance chases ${target.name} for ${chaseDmg} bonus damage!`, "text-orange-300 text-xs");
+                        }
+                    }
+                }
+            }
+
+            // Elemental Weapon Secondary Effects
+            const el = attackEffects.element;
+            if (el && !['none', 'physical'].includes(el)) {
+                const secChance = getSecondaryChance(weapon.rarity || 'Common');
+                if (el === 'water' && player.rollForEffect(player.isSkillActive('crashing_wake') ? 1.0 : secChance, 'Water Weapon')) {
+                    applyStatusEffect(target, 'drenched', { duration: 3, move: -1, multiplier: 0.80 }, player.name);
+                } else if (el === 'earth' && !target.statusEffects.paralyzed && player.rollForEffect(secChance, 'Earth Weapon')) {
+                    applyStatusEffect(target, 'paralyzed', { duration: 2 }, player.name);
+                } else if (el === 'wind' && player.rollForEffect(secChance, 'Wind Weapon')) {
+                    await applyKnockback(target, player, 1);
+                } else if (el === 'nature') {
+                    let nHeal = Math.floor(finalDamage * getLifestealPercentage(weapon.rarity || 'Common'));
+                    if (player.isSkillActive('gaias_love')) nHeal = Math.floor(nHeal * 1.25);
+                    if (player.statusEffects?.buff_fertilized) nHeal = Math.floor(nHeal * (player.statusEffects.buff_fertilized.healMultiplier || 1.5));
+                    if (nHeal > 0) {
+                        player.hp = Math.min(player.maxHp, player.hp + nHeal);
+                        updateStatsView();
+                    }
+                } else if (el === 'lightning') {
+                    if (player.rollForEffect(secChance, 'Lightning Weapon Chain')) {
+                        const bounce = getChainTarget(target, 3, target);
+                        if (bounce) bounce.takeDamage(Math.max(1, Math.floor(finalDamage * 0.50)), { element: 'lightning', isMagic: true }, player);
+                    }
+                    if (player.isSkillActive('might_of_olympus') && target.isAlive() && player.rollForEffect(0.25, 'Might of the Heaven')) {
+                        const boltDmg = Math.max(1, Math.floor(finalDamage * 0.50));
+                        const boltRes = target.takeDamage(boltDmg, { element: 'lightning', isMagic: true }, player);
+                        addToLog(`⚡ Might of the Heaven strikes ${target.name} again for <span class="font-bold text-yellow-300">${boltRes.damageDealt}</span>!`, 'text-yellow-300 font-bold');
+                    }
+                } else if (el === 'light' && player.rollForEffect(secChance, 'Light Weapon')) {
+                    const myDebuffs = Object.keys(player.statusEffects).filter(k => CLEANSABLE_DEBUFFS.includes(k));
+                    if (myDebuffs.length > 0) { delete player.statusEffects[myDebuffs[0]]; updateStatsView(); }
+                    else {
+                        const eBuffs = Object.keys(target.statusEffects).filter(k => PURGEABLE_BUFFS.includes(k));
+                        if (eBuffs.length > 0) delete target.statusEffects[eBuffs[0]];
+                    }
+                }
+            }
+        }
+
+        // C. Cleave / Pierce-Behind / Chain Buffs (runs even if primary died)
+        const dirX = Math.sign(target.x - player.x);
+        const dirY = Math.sign(target.y - player.y);
+
+        if (player.skillToggles?.['zephyrs_edge']) {
+            const behind = currentEnemies.find(e => e.isAlive() && e.x === target.x + dirX && e.y === target.y + dirY);
+            if (behind) behind.takeDamage(Math.max(1, Math.floor(finalDamage * 0.50)), { element: 'wind' }, player);
+        }
+
+        if (isDaggershot) {
+            if (player.isSkillActive('scattershot_rune')) {
+                const sideOffsets = Math.abs(dirX) >= Math.abs(dirY) ? [{ x: 0, y: -1 }, { x: 0, y: 1 }] : [{ x: -1, y: 0 }, { x: 1, y: 0 }];
+                sideOffsets.forEach(o => {
+                    const sideEnemy = currentEnemies.find(e => e.isAlive() && e.x === target.x + o.x && e.y === target.y + o.y);
+                    if (sideEnemy) sideEnemy.takeDamage(Math.max(1, Math.floor(finalDamage * 0.50)), { element: attackEffects.element }, player);
+                });
+            }
+            if (player.isSkillActive('slipshot_rune')) {
+                const behind = currentEnemies.find(e => e.isAlive() && e.x === target.x + dirX && e.y === target.y + dirY);
+                if (behind) behind.takeDamage(Math.max(1, Math.floor(finalDamage * 0.50)), { element: attackEffects.element, ignore_defense: 0.50 }, player);
+            }
+        }
+
+        if (player.statusEffects.buff_lightning_rod) {
+            const rodBounce = getChainTarget(target, 4, target);
+            if (rodBounce) {
+                const rodDmg = Math.max(1, Math.floor(finalDamage * (player.statusEffects.buff_lightning_rod.chainMultiplier || 0.25)));
+                rodBounce.takeDamage(rodDmg, { element: 'lightning', isMagic: true }, player);
+                addToLog(`Lightning Rod arcs to ${rodBounce.name} for ${rodDmg} damage!`, 'text-yellow-300 text-xs');
+            }
+        }
+
+        if (player.statusEffects.buff_ion_other && player.rollForEffect(0.50, 'Thunderbolt Blessings Chain')) {
+            const ionBounce = getChainTarget(target, 4, target);
+            if (ionBounce) {
+                const ionDmg = Math.max(1, Math.floor(finalDamage * 0.50));
+                ionBounce.takeDamage(ionDmg, { element: 'lightning', isMagic: true }, player);
+                addToLog(`Thunderbolt Blessings arcs to ${ionBounce.name} for ${ionDmg} damage!`, 'text-yellow-300 text-xs');
+            }
+        } else if (player.statusEffects.buff_ion_self && player.rollForEffect(0.50, 'Unstable Ion Chain')) {
+            const ionDmg = Math.max(1, Math.floor(finalDamage * 0.50));
+            const ionBounce = getChainTarget(target, 4, target);
+            if (ionBounce && Math.random() < 0.65) {
+                ionBounce.takeDamage(ionDmg, { element: 'lightning', isMagic: true }, player);
+                addToLog(`Unstable Ion arcs to ${ionBounce.name} for ${ionDmg} damage!`, 'text-yellow-300 text-xs');
+            } else {
+                player.takeDamage(ionDmg, { element: 'lightning', isMagic: true, attacker: player });
+                addToLog(`Unstable Ion arcs back onto you for ${ionDmg} damage!`, 'text-red-400 text-xs');
+            }
+        }
+
+        // D. Paladin Signature: Divine Smite
+        if (player._classKey === 'paladin' && player.signatureAbilityToggleActive && target.isAlive()) {
+            const cat = player.equippedCatalyst;
+            if (cat && cat.name !== 'None' && player.mp >= 15) {
+                player.mp -= 15;
+                const smiteDice = Math.min(6, 2 + (cat.effect?.spell_amp || 0));
+                const smiteSides = getLightDiceSize(8);
+                const smiteDmg = rollDice(smiteDice, smiteSides, 'Divine Smite').total + Math.floor(player.magicalDamageBonus / 2);
+                const smiteRes = target.takeDamage(smiteDmg, { element: 'light', isMagic: true }, player);
+                if (target.hp <= 0) target.killedByLight = true;
+                addToLog(`Divine Smite erupts for <span class="font-bold text-yellow-200">${smiteRes.damageDealt}</span> Light damage!`, 'text-yellow-100');
+                updateStatsView();
             }
         }
     }
@@ -1376,6 +1627,7 @@ async function castSpell(spellKey, targetOrIndex) {
 
         target.hp = Math.min(target.maxHp, target.hp + heal);
         addToLog(`You heal ${target === player ? 'yourself' : target.name} for <span class="font-bold text-green-400">${heal}</span> HP.`, 'text-green-300');
+        if (typeof animateMagicCastSigil === 'function') animateMagicCastSigil(player, 'healing');
         if (typeof animateTileHit === 'function') animateTileHit(target.x, target.y, { type: 'heal', element: 'healing' });
         if (typeof createFloatingText === 'function') createFloatingText(target.x, target.y, `+${heal} HP`, 'text-green-400', { large: true });
         if (target === player) updateStatsView();
@@ -1383,6 +1635,7 @@ async function castSpell(spellKey, targetOrIndex) {
     }
     // 3B. Support Spells (Fixed: debuff_strength now affects all living enemies!)
     else if (spellData.type === 'support' && spell.effect) {
+        if (typeof animateMagicCastSigil === 'function') animateMagicCastSigil(player, spellData.element);
         if (spell.effect.type.startsWith('buff_')) {
             const buffCopy = { ...spell.effect };
             if (
@@ -1554,13 +1807,21 @@ async function castSpell(spellKey, targetOrIndex) {
         };
         if (spellData.element === 'void' && player.rollForEffect(0.20 + (tierIndex * 0.05), 'Spell Void Bypass')) {
             attackOptions.ignore_defense = 0.20;
+            addToLog("Void magic distorts reality! (Ignores 20% Def)", "text-purple-400 text-xs");
         }
-
         const warlockProcMult = (player._classKey === 'warlock' && player.signatureAbilityToggleActive) ? 1.5 : 1.0;
 
-        // Launch Spell Projectile toward target coordinate
-        if (target && typeof animateProjectile === 'function') {
-            await animateProjectile(player, target, spellData.element);
+        // Launch Ranged Magic Cast Sigil + Elemental Orb/Sky-Strike & AoE Shockwave
+        if (target && target.x !== player.x) player.facing = target.x > player.x ? 1 : -1;
+        if (target && typeof animateMagicAttack === 'function') {
+            const isAoESpell = spellData.type === 'aoe' && !player.skillToggles?.['singularity'];
+            const waveRadius = (player._classKey === 'magus' && player.activeModeIndex === 1) ? 2 : 1;
+            await animateMagicAttack(player, target, {
+                element: spellData.element,
+                isCrit: spellIsCrit,
+                isAoE: isAoESpell,
+                aoeRadius: waveRadius
+            });
         }
 
         for (const t of targets) {
@@ -1584,6 +1845,14 @@ async function castSpell(spellKey, targetOrIndex) {
                 instanceDmg *= 2;
                 delete t.statusEffects.debuff_oiled;
                 addToLog("The oil ignites! (2x Fire Damage)", "text-orange-500 font-bold");
+            }
+            if (t.speciesData?.key && typeof player.getBestiaryMasteryBonus === 'function') {
+                const masteryDmg = player.getBestiaryMasteryBonus(t.speciesData.key).damage;
+                if (masteryDmg > 0) {
+                    const mMult = 1 + masteryDmg;
+                    instanceDmg = Math.floor(instanceDmg * mMult);
+                    instanceLog.steps.push({ description: "Bestiary Mastery", value: `x${mMult.toFixed(2)}`, result: instanceDmg });
+                }
             }
 
             const result = t.takeDamage(instanceDmg, { ...attackOptions, isCritVisual: spellIsCrit }, player);

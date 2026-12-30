@@ -180,6 +180,34 @@ function renderResidentialDistrict() {
 // SECTION 2: GENERAL STORE, BLACK MARKET & SELLING
 // =============================================================================
 
+function _buildSegmentedShopSection(title, icon, accentClass, cardsHtml, count) {
+    return `<div class="mb-3 last:mb-0">
+        <div class="flex items-center justify-between border-b ${accentClass} pb-1 mb-2">
+            <h4 class="text-xs font-bold uppercase tracking-wider ${accentClass.split(' ')[0]}">${icon} ${title}</h4>
+            <span class="text-[10px] text-gray-400 font-mono">${count}</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cardsHtml}</div>
+    </div>`;
+}
+
+function _buildShopBuyCard(key, price, buyOnclick) {
+    const details = getItemDetails(key);
+    if (!details) return '';
+    const meta = getItemCardMeta(key);
+    const canAfford = player.gold >= price;
+    return `<div class="p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 transition-all"
+                 onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
+        <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+                <span class="text-sm leading-none">${meta.icon}</span>
+                <span class="font-bold text-xs text-white truncate">${details.name}</span>
+            </div>
+            <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
+        </div>
+        <button type="button" onclick="event.stopPropagation(); ${buyOnclick}" class="btn btn-primary text-[11px] py-1 px-2.5 flex-shrink-0 font-mono" ${!canAfford ? 'disabled' : ''}>${price} G</button>
+    </div>`;
+}
+
 function renderShop(shopType = 'store') {
     const isBlackMarket = shopType === 'black_market';
     gameState.currentView = isBlackMarket ? 'black_market' : 'shop';
@@ -196,10 +224,26 @@ function renderShop(shopType = 'store') {
     const tabSetter = isBlackMarket ? 'setBlackMarketTab' : 'setShopTab';
     const categories = Object.keys(baseCatalog);
 
+    const catIcons = {
+        'Seasonal Stock': '🌟', 'Potions & Items': '🧪', 'Seeds': '🌱', 'Recipes': '📜',
+        'Weapons': '⚔️', 'Armor': '🧥', 'Shields': '🛡️', 'Enhancements': '🧪', 'Lures': '🎣'
+    };
+    const catAccents = {
+        'Seasonal Stock': 'text-fuchsia-300 border-fuchsia-500/40',
+        'Potions & Items': 'text-emerald-300 border-emerald-500/40',
+        'Seeds': 'text-green-300 border-green-500/40',
+        'Recipes': 'text-amber-300 border-amber-500/40',
+        'Weapons': 'text-red-300 border-red-500/40',
+        'Armor': 'text-sky-300 border-sky-500/40',
+        'Shields': 'text-cyan-300 border-cyan-500/40',
+        'Enhancements': 'text-purple-300 border-purple-500/40',
+        'Lures': 'text-teal-300 border-teal-500/40'
+    };
+
     const tabsHtml = `
-        <div class="flex flex-wrap justify-center gap-1 mb-3">
-            <button type="button" onclick="${tabSetter}('all')" class="btn ${activeTab === 'all' ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-xs py-1 px-2">All</button>
-            ${categories.map(cat => `<button type="button" onclick="${tabSetter}('${cat}')" class="btn ${activeTab === cat ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-xs py-1 px-2">${cat}</button>`).join('')}
+        <div class="flex flex-wrap justify-center gap-1 mb-2 flex-shrink-0">
+            <button type="button" onclick="${tabSetter}('all')" class="btn ${activeTab === 'all' ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-[11px] py-1 px-2.5">All</button>
+            ${categories.map(cat => `<button type="button" onclick="${tabSetter}('${cat}')" class="btn ${activeTab === cat ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-[11px] py-1 px-2.5">${catIcons[cat] || ''} ${cat}</button>`).join('')}
         </div>`;
 
     let listHtml = '';
@@ -212,52 +256,49 @@ function renderShop(shopType = 'store') {
         const isSeasonal = isBlackMarket && cat === 'Seasonal Stock';
         const seasonalMult = (isSeasonal && player.isSkillActive('underground_connections')) ? 0.80 : 1.0;
 
-        listHtml += `<h4 class="font-bold text-yellow-300 text-xs uppercase tracking-wider mt-3 mb-1 border-b border-slate-700 pb-1">${cat}</h4>`;
-        listHtml += items.map(key => {
-            const details = getItemDetails(key);
+        const cards = items.map(key => {
             const price = window.calculateAdjustedPrice(key, seasonalMult);
-            const canAfford = player.gold >= price;
-            return `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm mb-1"
-                         onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
-                <span>${details.name}</span>
-                <div class="flex items-center gap-2">
-                    <span class="text-yellow-300 font-bold text-xs">${price} G</span>
-                    <button type="button" onclick="event.stopPropagation(); buyItem('${key}', '${shopType}', ${price})" class="btn btn-primary text-xs py-1 px-3" ${!canAfford ? 'disabled' : ''}>Buy</button>
-                </div>
-            </div>`;
+            return _buildShopBuyCard(key, price, `buyItem('${key}', '${shopType}', ${price})`);
         }).join('');
+
+        listHtml += _buildSegmentedShopSection(cat, catIcons[cat] || '🛍️', catAccents[cat] || 'text-yellow-300 border-yellow-500/40', cards, items.length);
     });
 
-    if (!listHtml) listHtml = `<p class="text-gray-400 text-center mt-6">Nothing in stock right now.</p>`;
+    if (!listHtml) listHtml = `<p class="text-gray-400 text-center mt-8">Nothing in stock right now.</p>`;
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
     container.innerHTML = `
-        <div class="w-full h-full flex flex-col">
-            <h2 class="font-medieval text-3xl mb-2 text-center title-glow">${isBlackMarket ? 'Black Market' : 'General Store'}</h2>
-            ${tabsHtml}
-            <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-72">${listHtml}</div>
-            <div class="text-center mt-3 flex justify-center gap-3">
-                <button type="button" onclick="renderSell()" class="btn btn-item text-sm">Sell Items</button>
-                <button type="button" onclick="renderCommercialDistrict()" class="btn btn-secondary text-sm">Back</button>
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl ${isBlackMarket ? 'text-purple-200' : 'text-yellow-200'} title-glow leading-none">${isBlackMarket ? 'Black Market' : 'General Store'}</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">${isBlackMarket ? 'Shady wares &amp; rotating seasonal stock' : 'Everyday supplies, scrolls, seeds &amp; starter arms'}</p>
             </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        ${tabsHtml}
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${listHtml}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center gap-3 flex-shrink-0">
+            <button type="button" onclick="renderSell()" class="btn btn-item text-sm px-4 py-1.5">Sell Loot</button>
+            <button type="button" onclick="renderCommercialDistrict()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
         </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 function renderSell() {
     gameState.currentView = 'sell';
     const tabs = [
-        { key: 'consumables', label: 'Items' },
-        { key: 'weapons', label: 'Weapons' },
-        { key: 'catalysts', label: 'Catalysts' },
-        { key: 'armor', label: 'Armor' },
-        { key: 'shields', label: 'Shields' },
-        { key: 'lures', label: 'Lures' }
+        { key: 'consumables', icon: '🧪', label: 'Items' },
+        { key: 'weapons', icon: '⚔️', label: 'Weapons' },
+        { key: 'catalysts', icon: '🔮', label: 'Catalysts' },
+        { key: 'armor', icon: '🧥', label: 'Armor' },
+        { key: 'shields', icon: '🛡️', label: 'Shields' },
+        { key: 'lures', icon: '🎣', label: 'Lures' }
     ];
 
-    const tabsHtml = `<div class="flex flex-wrap justify-center gap-1 mb-3">` +
-        tabs.map(t => `<button type="button" onclick="setSellTab('${t.key}')" class="btn ${sellActiveTab === t.key ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-xs py-1 px-3">${t.label}</button>`).join('') +
+    const tabsHtml = `<div class="flex flex-wrap justify-center gap-1 mb-2 flex-shrink-0">` +
+        tabs.map(t => `<button type="button" onclick="setSellTab('${t.key}')" class="btn ${sellActiveTab === t.key ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-[11px] py-1 px-2.5">${t.icon} ${t.label}</button>`).join('') +
         `</div>`;
 
     let listHtml = '';
@@ -268,8 +309,9 @@ function renderSell() {
             .filter(k => (player.inventory[cat][k] || 0) > 0 && getItemDetails(k)?.type !== 'key')
             .sort((a, b) => getItemDetails(a).name.localeCompare(getItemDetails(b).name));
 
-        listHtml = entries.map(key => {
+        const buildSellItemCard = (key) => {
             const details = getItemDetails(key);
+            const meta = getItemCardMeta(key);
             const count = player.inventory[cat][key];
             const basePrice = details.sellPrice !== undefined ? details.sellPrice : Math.floor((details.price || 0) / 2);
             const isCrafted = (player.inventory.craftedCounts?.[key] || 0) > 0;
@@ -277,15 +319,36 @@ function renderSell() {
                 ? Math.floor(player.inventory.craftedAvgValues[key] * 1.5)
                 : basePrice;
 
-            return `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm mb-1"
+            return `<div class="p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 transition-all"
                          onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-                <span>${details.name} (x${count})${isCrafted ? ' <span class="text-xs text-green-400">[Crafted]</span>' : ''}</span>
-                <div class="flex items-center gap-2">
-                    <span class="text-yellow-300 text-xs font-bold">${displayPrice} G</span>
-                    <button type="button" onclick="sellItem('${cat}', '${key}', ${basePrice}, ${isCrafted})" class="btn btn-item text-xs py-1 px-3">Sell 1</button>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-sm leading-none">${meta.icon}</span>
+                        <span class="font-bold text-xs text-white truncate">${details.name}</span>
+                        <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-gray-300 flex-shrink-0">x${count}</span>
+                        ${isCrafted ? '<span class="text-[9px] font-bold px-1 rounded bg-emerald-950 border border-emerald-600 text-emerald-300 flex-shrink-0">CRAFTED</span>' : ''}
+                    </div>
+                    <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
                 </div>
+                <button type="button" onclick="sellItem('${cat}', '${key}', ${basePrice}, ${isCrafted})" class="btn btn-item text-[11px] py-1 px-2.5 flex-shrink-0 font-mono">Sell ${displayPrice} G</button>
             </div>`;
-        }).join('');
+        };
+
+        if (cat === 'items' && entries.length > 0) {
+            const sellGroups = [
+                { title: 'Potions & Consumables', icon: '🧪', accent: 'text-emerald-300 border-emerald-500/40', types: ['healing', 'mana_restore', 'buff', 'buff_apply', 'cleanse', 'cleanse_specific', 'debuff_apply', 'debuff_special', 'trap', 'experimental'] },
+                { title: 'Ingredients, Reagents & Essences', icon: '⚗️', accent: 'text-cyan-300 border-cyan-500/40', types: ['food_ingredient', 'alchemy', 'enchant', 'special'] },
+                { title: 'Seeds & Saplings', icon: '🌱', accent: 'text-green-300 border-green-500/40', types: ['seed', 'sapling'] },
+                { title: 'Trophies & Junk', icon: '🦴', accent: 'text-amber-300 border-amber-500/40', types: ['junk', 'recipe'] }
+            ];
+            listHtml = sellGroups.map(g => {
+                const gKeys = entries.filter(k => g.types.includes(getItemDetails(k)?.type));
+                if (gKeys.length === 0) return '';
+                return _buildSegmentedShopSection(g.title, g.icon, g.accent, gKeys.map(buildSellItemCard).join(''), gKeys.length);
+            }).join('');
+        } else if (entries.length > 0) {
+            listHtml = _buildSegmentedShopSection('Monster Lures', '🎣', 'text-teal-300 border-teal-500/40', entries.map(buildSellItemCard).join(''), entries.length);
+        }
     } else {
         const counts = {};
         (player.inventory[cat] || []).forEach(k => {
@@ -299,35 +362,50 @@ function renderSell() {
             cat === 'armor' ? findKeyByInstance(ARMOR, player.equippedArmor) :
             findKeyByInstance(SHIELDS, player.equippedShield);
 
-        listHtml = Object.keys(counts).sort().map(key => {
-            const details = getItemDetails(key);
-            const sellableCount = counts[key] - (key === equippedKey ? 1 : 0);
-            if (sellableCount <= 0) return '';
-            const basePrice = Math.floor((details.price || 0) / 2);
+        const sellableKeys = Object.keys(counts).sort().filter(k => counts[k] - (k === equippedKey ? 1 : 0) > 0);
+        if (sellableKeys.length > 0) {
+            const cards = sellableKeys.map(key => {
+                const details = getItemDetails(key);
+                const meta = getItemCardMeta(key);
+                const sellableCount = counts[key] - (key === equippedKey ? 1 : 0);
+                const basePrice = Math.floor((details.price || 0) / 2);
 
-            return `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm mb-1"
-                         onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-                <span>${details.name} (x${sellableCount} unequipped)</span>
-                <div class="flex items-center gap-2">
-                    <span class="text-yellow-300 text-xs font-bold">${basePrice} G</span>
-                    <button type="button" onclick="sellItem('${cat}', '${key}', ${basePrice}, false)" class="btn btn-item text-xs py-1 px-3">Sell 1</button>
-                </div>
-            </div>`;
-        }).join('');
+                return `<div class="p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 transition-all"
+                             onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-sm leading-none">${meta.icon}</span>
+                            <span class="font-bold text-xs text-white truncate">${details.name}</span>
+                            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-gray-300 flex-shrink-0">x${sellableCount}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
+                    </div>
+                    <button type="button" onclick="sellItem('${cat}', '${key}', ${basePrice}, false)" class="btn btn-item text-[11px] py-1 px-2.5 flex-shrink-0 font-mono">Sell ${basePrice} G</button>
+                </div>`;
+            }).join('');
+            listHtml = _buildSegmentedShopSection(`Unequipped ${capitalize(cat)}`, '💰', 'text-amber-300 border-amber-500/40', cards, sellableKeys.length);
+        }
     }
 
-    if (!listHtml) listHtml = `<p class="text-gray-400 text-center mt-6">Nothing sellable in this category.</p>`;
+    if (!listHtml) listHtml = `<p class="text-gray-400 text-center mt-8">Nothing sellable in this category.</p>`;
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
     container.innerHTML = `
-        <div class="w-full h-full flex flex-col">
-            <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Sell Loot</h2>
-            ${tabsHtml}
-            <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-72">${listHtml}</div>
-            <div class="text-center mt-3"><button type="button" onclick="renderCommercialDistrict()" class="btn btn-secondary">Back</button></div>
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-emerald-300 title-glow leading-none">Sell Loot</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Equipped gear &amp; key items are protected automatically</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        ${tabsHtml}
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${listHtml}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderCommercialDistrict()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
         </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 // =============================================================================
@@ -355,74 +433,82 @@ function renderBlacksmithBuy() {
     gameState.currentView = 'blacksmith_buy';
     const cats = Object.keys(BLACKSMITH_INVENTORY);
     const active = blacksmithActiveTab === 'craft' ? 'all' : blacksmithActiveTab;
+    const catMeta = {
+        Weapons: { icon: '⚔️', accent: 'text-red-300 border-red-500/40' },
+        Tools:   { icon: '🔧', accent: 'text-amber-300 border-amber-500/40' },
+        Armor:   { icon: '🛡️', accent: 'text-sky-300 border-sky-500/40' },
+        Shields: { icon: '🔰', accent: 'text-cyan-300 border-cyan-500/40' }
+    };
 
-    const tabsHtml = `<div class="flex flex-wrap justify-center gap-1 mb-3">
-        <button type="button" onclick="setBlacksmithTab('all')" class="btn ${active === 'all' ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-xs py-1 px-2">All</button>
-        ${cats.map(c => `<button type="button" onclick="setBlacksmithTab('${c}')" class="btn ${active === c ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-xs py-1 px-2">${c}</button>`).join('')}
+    const tabsHtml = `<div class="flex flex-wrap justify-center gap-1 mb-2 flex-shrink-0">
+        <button type="button" onclick="setBlacksmithTab('all')" class="btn ${active === 'all' ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-[11px] py-1 px-2.5">All</button>
+        ${cats.map(c => `<button type="button" onclick="setBlacksmithTab('${c}')" class="btn ${active === c ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-[11px] py-1 px-2.5">${catMeta[c]?.icon || ''} ${c}</button>`).join('')}
     </div>`;
 
     let listHtml = '';
     (active === 'all' ? cats : [active]).forEach(cat => {
         const items = (BLACKSMITH_INVENTORY[cat] || []).filter(k => getItemDetails(k));
         if (items.length === 0) return;
-        listHtml += `<h4 class="font-bold text-yellow-300 text-xs uppercase mt-3 mb-1 border-b border-slate-700 pb-1">${cat}</h4>`;
-        listHtml += items.map(key => {
-            const details = getItemDetails(key);
+        const cards = items.map(key => {
             const price = window.calculateAdjustedPrice(key, 1.0);
-            return `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm mb-1"
-                         onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-                <span>${details.name}</span>
-                <div class="flex items-center gap-2">
-                    <span class="text-yellow-300 text-xs font-bold">${price} G</span>
-                    <button type="button" onclick="buyItem('${key}', 'blacksmith', ${price})" class="btn btn-primary text-xs py-1 px-3" ${player.gold < price ? 'disabled' : ''}>Buy</button>
-                </div>
-            </div>`;
+            return _buildShopBuyCard(key, price, `buyItem('${key}', 'blacksmith', ${price})`);
         }).join('');
+        listHtml += _buildSegmentedShopSection(cat, catMeta[cat]?.icon || '⚒️', catMeta[cat]?.accent || 'text-yellow-300 border-yellow-500/40', cards, items.length);
     });
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Blacksmith Shop</h2>
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-orange-200 title-glow leading-none">Blacksmith Armory</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Forged arms, plate armor, shields &amp; weapon greases</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
         ${tabsHtml}
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-72">${listHtml}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderBlacksmithMenu()" class="btn btn-secondary">Back</button></div>
-    </div>`;
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${listHtml}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderBlacksmithMenu()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 function renderBlacksmithCraft() {
     gameState.currentView = 'blacksmith_craft';
     const hasDiscount = player.isSkillActive('forge_economy');
 
-    const recipesHtml = Object.entries(BLACKSMITH_RECIPES).map(([rKey, recipe]) => {
-        if (recipe.requiredRecipe && !player.inventory.items?.[recipe.requiredRecipe]) return '';
+    const visibleEntries = Object.entries(BLACKSMITH_RECIPES).filter(([, recipe]) =>
+        (!recipe.requiredRecipe || player.inventory.items?.[recipe.requiredRecipe]) && getItemDetails(recipe.output)
+    );
+    const blueprintEntries = visibleEntries.filter(([, r]) => r.requiredRecipe);
+    const standardEntries = visibleEntries.filter(([, r]) => !r.requiredRecipe);
 
+    const buildForgeCard = ([rKey, recipe]) => {
         const outDetails = getItemDetails(recipe.output);
-        if (!outDetails) return '';
-
+        const meta = getItemCardMeta(recipe.output);
         const craftCost = hasDiscount ? Math.floor(recipe.cost * 0.75) : recipe.cost;
         let canCraft = player.gold >= craftCost;
 
-        const ingLines = Object.entries(recipe.ingredients).map(([ingKey, req]) => {
+        const ingPills = Object.entries(recipe.ingredients).map(([ingKey, req]) => {
             const owned = typeof _countIngredientOwned === 'function' ? _countIngredientOwned(ingKey) : (player.inventory.items[ingKey] || 0);
             if (owned < req) canCraft = false;
-            const color = owned >= req ? 'text-green-400' : 'text-red-400';
-            return `<span class="${color}">${getItemDetails(ingKey)?.name || ingKey}: ${owned}/${req}</span>`;
-        });
+            const cls = owned >= req
+                ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300'
+                : 'bg-red-950/70 border-red-800/60 text-red-300';
+            return `<span class="text-[10px] px-1.5 py-0.5 rounded border ${cls}">${getItemDetails(ingKey)?.name || ingKey} ${owned}/${req}</span>`;
+        }).join('');
 
         let flexHtml = '';
         if (recipe.flexibleIngredient) {
             const equippedKey = findKeyByInstance(WEAPONS, player.equippedWeapon);
             const counts = {};
             (player.inventory.weapons || []).forEach(k => { counts[k] = (counts[k] || 0) + 1; });
-            const eligible = Object.keys(counts).filter(k => {
-                const available = counts[k] - (k === equippedKey ? 1 : 0);
-                return available > 0 && recipe.flexibleIngredient.check(k);
-            });
+            const eligible = Object.keys(counts).filter(k => (counts[k] - (k === equippedKey ? 1 : 0)) > 0 && recipe.flexibleIngredient.check(k));
             if (eligible.length === 0) canCraft = false;
-            flexHtml = `<div class="mt-2">
-                <label class="text-xs text-yellow-300 block mb-1">${recipe.flexibleIngredient.description}:</label>
+            flexHtml = `<div class="mt-2 pt-1.5 border-t border-slate-700/60">
+                <label class="text-[10px] text-amber-300 font-semibold block mb-1">${recipe.flexibleIngredient.description}:</label>
                 <select id="flex-select-${rKey}" class="bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs w-full text-white">
                     ${eligible.length > 0
                         ? eligible.map(k => `<option value="${k}">${WEAPONS[k].name}</option>`).join('')
@@ -432,24 +518,47 @@ function renderBlacksmithCraft() {
         }
 
         const yieldTag = recipe.yield && recipe.yield > 1 ? ` (x${recipe.yield})` : '';
-        return `<div class="p-3 bg-slate-800 rounded-lg border border-slate-700 mb-2 text-left" onmouseover="showTooltip('${recipe.output}', event)" onmouseout="hideTooltip()">
-            <div class="flex justify-between items-center mb-1">
-                <span class="font-bold text-yellow-300">${outDetails.name}${yieldTag}</span>
-                <button type="button" onclick="craftBlacksmithItem('${rKey}')" class="btn btn-action text-xs py-1 px-3" ${!canCraft ? 'disabled' : ''}>Forge (${craftCost} G)</button>
+        return `<div class="p-2.5 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${meta.border} flex flex-col justify-between gap-2 text-left"
+                     onmouseover="showTooltip('${recipe.output}', event)" onmouseout="hideTooltip()">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-sm leading-none">${meta.icon}</span>
+                        <span class="font-bold text-xs text-yellow-200 truncate">${outDetails.name}${yieldTag}</span>
+                    </div>
+                    <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
+                </div>
+                <button type="button" onclick="craftBlacksmithItem('${rKey}')" class="btn btn-action text-[11px] py-1 px-2.5 flex-shrink-0 font-mono" ${!canCraft ? 'disabled' : ''}>Forge ${craftCost} G</button>
             </div>
-            <div class="text-xs flex flex-wrap gap-x-3 gap-y-1">${ingLines.join(' • ')}</div>
+            <div class="flex flex-wrap gap-1">${ingPills}</div>
             ${flexHtml}
         </div>`;
-    }).filter(Boolean).join('');
+    };
+
+    let bodyHtml = '';
+    if (blueprintEntries.length > 0) {
+        bodyHtml += _buildSegmentedShopSection('Mythic Blueprint Schematics', '📐', 'text-amber-300 border-amber-500/40', blueprintEntries.map(buildForgeCard).join(''), blueprintEntries.length);
+    }
+    if (standardEntries.length > 0) {
+        bodyHtml += _buildSegmentedShopSection('Masterwork Commissions', '⚒️', 'text-orange-300 border-orange-500/40', standardEntries.map(buildForgeCard).join(''), standardEntries.length);
+    }
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Forge Crafting</h2>
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-80">${recipesHtml || '<p class="text-gray-400 text-center">No recipes available.</p>'}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderBlacksmithMenu()" class="btn btn-secondary">Back</button></div>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-orange-300 title-glow leading-none">Forge Crafting</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">${hasDiscount ? 'Steel-Shaper’s Thrift active (-25% forging cost)' : 'Bring monster trophies &amp; blueprints to forge custom gear'}</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${bodyHtml || '<p class="text-gray-400 text-center mt-8">No recipes available.</p>'}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderBlacksmithMenu()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 // --- Sage's Tower ---
@@ -475,116 +584,172 @@ function renderSageTowerTrain() {
     gameState.currentView = 'sage_tower_train';
     const learnableKeys = Object.keys(SPELLS).filter(k => !SPELLS[k].tomeOnly);
 
-    const listHtml = learnableKeys.map(key => {
-        const tree = SPELLS[key];
-        const owned = player.spells[key];
-        const tier = owned ? owned.tier : 0;
-        const isMax = tier >= tree.tiers.length;
-        const displayTier = isMax ? tree.tiers[tree.tiers.length - 1] : tree.tiers[Math.max(0, tier - 1)];
+    const groups = [
+        { title: 'Single-Target Spells', icon: '🎯', accent: 'text-purple-300 border-purple-500/40', keys: [] },
+        { title: 'Area-of-Effect Spells', icon: '💥', accent: 'text-fuchsia-300 border-fuchsia-500/40', keys: [] },
+        { title: 'Support & Healing', icon: '✨', accent: 'text-emerald-300 border-emerald-500/40', keys: [] }
+    ];
+    learnableKeys.forEach(k => {
+        const t = SPELLS[k];
+        if (t.element === 'healing' || t.type === 'support') groups[2].keys.push(k);
+        else if (t.type === 'aoe') groups[1].keys.push(k);
+        else groups[0].keys.push(k);
+    });
 
-        let actionHtml = '';
-        let reqHtml = '';
+    const bodyHtml = groups.filter(g => g.keys.length > 0).map(g => {
+        const cards = g.keys.map(key => {
+            const tree = SPELLS[key];
+            const owned = player.spells[key];
+            const tier = owned ? owned.tier : 0;
+            const isMax = tier >= tree.tiers.length;
+            const displayTier = isMax ? tree.tiers[tree.tiers.length - 1] : tree.tiers[Math.max(0, tier - 1)];
+            const meta = getItemCardMeta(key);
 
-        if (!owned) {
-            const cost = tree.learnCost || 250;
-            actionHtml = `<button type="button" onclick="upgradeSpell('${key}')" class="btn btn-magic text-xs py-1 px-3" ${player.gold < cost ? 'disabled' : ''}>Learn (${cost} G)</button>`;
-        } else if (isMax) {
-            actionHtml = `<span class="text-xs text-green-400 font-bold uppercase">Mastered</span>`;
-        } else {
-            const curData = tree.tiers[tier - 1];
-            const nextData = tree.tiers[tier];
-            const essences = curData.upgradeEssences || {};
-            let canAfford = player.gold >= curData.upgradeCost;
-            const essStrings = Object.entries(essences).map(([ek, req]) => {
-                const have = player.inventory.items[ek] || 0;
-                if (have < req) canAfford = false;
-                return `<span class="${have >= req ? 'text-green-400' : 'text-red-400'}">${getItemDetails(ek)?.name || ek}: ${have}/${req}</span>`;
-            });
-            reqHtml = `<div class="text-xs text-gray-400 mt-1">Next: <span class="text-purple-300">${nextData.name}</span> — ${essStrings.join(', ')}</div>`;
-            actionHtml = `<button type="button" onclick="upgradeSpell('${key}')" class="btn btn-primary text-xs py-1 px-3" ${!canAfford ? 'disabled' : ''}>Upgrade (${curData.upgradeCost} G)</button>`;
-        }
+            let actionHtml = '';
+            let reqHtml = '';
 
-        return `<div class="p-3 bg-slate-800 rounded-lg border border-slate-700 mb-2 text-left" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-            <div class="flex justify-between items-center">
-                <div>
-                    <span class="font-bold text-purple-300">${displayTier.name}</span>
-                    <span class="text-xs text-gray-400 ml-2">${capitalize(tree.element)} / ${tree.type.toUpperCase()} ${owned ? `(Tier ${tier})` : '(Unlearned)'}</span>
+            if (!owned) {
+                const cost = tree.learnCost || 250;
+                actionHtml = `<button type="button" onclick="upgradeSpell('${key}')" class="btn btn-magic text-[11px] py-1 px-2.5 flex-shrink-0 font-mono" ${player.gold < cost ? 'disabled' : ''}>Learn ${cost} G</button>`;
+            } else if (isMax) {
+                actionHtml = `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-600 text-emerald-300 flex-shrink-0">MAXED</span>`;
+            } else {
+                const curData = tree.tiers[tier - 1];
+                const nextData = tree.tiers[tier];
+                const essences = curData.upgradeEssences || {};
+                let canAfford = player.gold >= curData.upgradeCost;
+                const essPills = Object.entries(essences).map(([ek, req]) => {
+                    const have = player.inventory.items[ek] || 0;
+                    if (have < req) canAfford = false;
+                    return `<span class="text-[10px] px-1.5 py-0.5 rounded border ${have >= req ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300' : 'bg-red-950/70 border-red-800/60 text-red-300'}">${getItemDetails(ek)?.name || ek} ${have}/${req}</span>`;
+                }).join('');
+                reqHtml = `<div class="mt-1.5 pt-1 border-t border-slate-700/60 flex flex-wrap items-center gap-1"><span class="text-[10px] text-purple-300 font-semibold">→ ${nextData.name}:</span>${essPills}</div>`;
+                actionHtml = `<button type="button" onclick="upgradeSpell('${key}')" class="btn btn-primary text-[11px] py-1 px-2.5 flex-shrink-0 font-mono" ${!canAfford ? 'disabled' : ''}>Up ${curData.upgradeCost} G</button>`;
+            }
+
+            return `<div class="p-2.5 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${meta.border} flex flex-col justify-between text-left"
+                         onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-sm leading-none">${meta.icon}</span>
+                            <span class="font-bold text-xs text-white truncate">${displayTier.name}</span>
+                            ${owned ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-600 text-purple-300 flex-shrink-0">T${tier}</span>` : ''}
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-0.5 truncate">${capitalize(tree.element === 'none' ? 'Arcane' : tree.element)} • ${owned ? `${displayTier.cost} MP` : 'Unlearned'}</p>
+                    </div>
+                    ${actionHtml}
                 </div>
-                ${actionHtml}
-            </div>
-            ${reqHtml}
-        </div>`;
+                ${reqHtml}
+            </div>`;
+        }).join('');
+        return _buildSegmentedShopSection(g.title, g.icon, g.accent, cards, g.keys.length);
     }).join('');
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Arcane Training</h2>
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-80">${listHtml}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderSageTowerMenu()" class="btn btn-secondary">Back</button></div>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-purple-200 title-glow leading-none">Arcane Training</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Learn new spells &amp; ascend tiers using Elemental Essences</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${bodyHtml}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderSageTowerMenu()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 function renderSageTowerBuy() {
     gameState.currentView = 'sage_tower_buy';
-    const allItems = [...(MAGIC_SHOP_INVENTORY.Catalysts || []), ...(MAGIC_SHOP_INVENTORY.Consumables || [])].filter(k => getItemDetails(k));
+    const catKeys = (MAGIC_SHOP_INVENTORY.Catalysts || []).filter(k => getItemDetails(k));
+    const consKeys = (MAGIC_SHOP_INVENTORY.Consumables || []).filter(k => getItemDetails(k));
 
-    const listHtml = allItems.map(key => {
-        const details = getItemDetails(key);
-        const price = window.calculateAdjustedPrice(key, 1.0);
-        return `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm mb-1" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-            <span>${details.name}</span>
-            <div class="flex items-center gap-2">
-                <span class="text-yellow-300 text-xs font-bold">${price} G</span>
-                <button type="button" onclick="buyItem('${key}', 'sage_tower', ${price})" class="btn btn-magic text-xs py-1 px-3" ${player.gold < price ? 'disabled' : ''}>Buy</button>
-            </div>
-        </div>`;
-    }).join('');
+    let bodyHtml = '';
+    if (catKeys.length > 0) {
+        bodyHtml += _buildSegmentedShopSection('Arcane Catalysts', '🔮', 'text-purple-300 border-purple-500/40',
+            catKeys.map(k => _buildShopBuyCard(k, window.calculateAdjustedPrice(k, 1.0), `buyItem('${k}', 'sage_tower', ${window.calculateAdjustedPrice(k, 1.0)})`)).join(''),
+            catKeys.length);
+    }
+    if (consKeys.length > 0) {
+        bodyHtml += _buildSegmentedShopSection('Arcane Consumables', '✨', 'text-cyan-300 border-cyan-500/40',
+            consKeys.map(k => _buildShopBuyCard(k, window.calculateAdjustedPrice(k, 1.0), `buyItem('${k}', 'sage_tower', ${window.calculateAdjustedPrice(k, 1.0)})`)).join(''),
+            consKeys.length);
+    }
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Arcane Emporium</h2>
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-80">${listHtml}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderSageTowerMenu()" class="btn btn-secondary">Back</button></div>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-purple-200 title-glow leading-none">Arcane Emporium</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Staves, orbs, foci &amp; spell-amplifying dust</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${bodyHtml}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderSageTowerMenu()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 function renderSageTowerCraft() {
     gameState.currentView = 'sage_tower_craft';
     const hasDiscount = player.isSkillActive('resonant_synthesis');
 
-    const html = Object.entries(MAGIC_SHOP_RECIPES).map(([rKey, recipe]) => {
+    const cards = Object.entries(MAGIC_SHOP_RECIPES).map(([rKey, recipe]) => {
         const outDetails = getItemDetails(recipe.output);
         if (!outDetails) return '';
+        const meta = getItemCardMeta(recipe.output);
         const cost = hasDiscount ? Math.floor(recipe.cost * 0.75) : recipe.cost;
         let canCraft = player.gold >= cost;
 
-        const ingHtml = Object.entries(recipe.ingredients).map(([k, req]) => {
+        const ingPills = Object.entries(recipe.ingredients).map(([k, req]) => {
             const have = player.inventory.items[k] || 0;
             if (have < req) canCraft = false;
-            return `<span class="${have >= req ? 'text-green-400' : 'text-red-400'}">${getItemDetails(k)?.name || k}: ${have}/${req}</span>`;
-        }).join(' • ');
+            return `<span class="text-[10px] px-1.5 py-0.5 rounded border ${have >= req ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300' : 'bg-red-950/70 border-red-800/60 text-red-300'}">${getItemDetails(k)?.name || k} ${have}/${req}</span>`;
+        }).join('');
 
-        return `<div class="p-3 bg-slate-800 rounded-lg border border-slate-700 mb-2 text-left" onmouseover="showTooltip('${recipe.output}', event)" onmouseout="hideTooltip()">
-            <div class="flex justify-between items-center mb-1">
-                <span class="font-bold text-purple-300">${outDetails.name}</span>
-                <button type="button" onclick="craftGear('${rKey}', 'magic')" class="btn btn-magic text-xs py-1 px-3" ${!canCraft ? 'disabled' : ''}>Craft (${cost} G)</button>
+        return `<div class="p-2.5 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${meta.border} flex flex-col justify-between gap-2 text-left"
+                     onmouseover="showTooltip('${recipe.output}', event)" onmouseout="hideTooltip()">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-sm leading-none">${meta.icon}</span>
+                        <span class="font-bold text-xs text-purple-200 truncate">${outDetails.name}</span>
+                    </div>
+                    <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
+                </div>
+                <button type="button" onclick="craftGear('${rKey}', 'magic')" class="btn btn-magic text-[11px] py-1 px-2.5 flex-shrink-0 font-mono" ${!canCraft ? 'disabled' : ''}>Craft ${cost} G</button>
             </div>
-            <div class="text-xs">${ingHtml}</div>
+            <div class="flex flex-wrap gap-1">${ingPills}</div>
         </div>`;
     }).join('');
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Staff Synthesis</h2>
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-80">${html}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderSageTowerMenu()" class="btn btn-secondary">Back</button></div>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-purple-200 title-glow leading-none">Staff Synthesis</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">${hasDiscount ? 'Resonant Synthesis active (-25% crafting cost)' : 'Bind legendary relics into apex catalysts'}</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+            ${_buildSegmentedShopSection('Legendary Catalysts', '✨', 'text-amber-300 border-amber-500/40', cards, Object.keys(MAGIC_SHOP_RECIPES).length)}
+        </div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderSageTowerMenu()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 // --- Enchanter ---
@@ -607,33 +772,37 @@ function renderEnchanterMenu() {
 
 function renderEnchanterShop() {
     gameState.currentView = 'enchanter_shop';
-    const cats = Object.keys(ENCHANTER_INVENTORY);
-    let listHtml = '';
+    const catMeta = {
+        Consumables: { icon: '💣', accent: 'text-amber-300 border-amber-500/40' },
+        Essences:    { icon: '💎', accent: 'text-purple-300 border-purple-500/40' }
+    };
 
-    cats.forEach(cat => {
-        listHtml += `<h4 class="font-bold text-yellow-300 text-xs uppercase mt-3 mb-1 border-b border-slate-700 pb-1">${cat}</h4>`;
-        listHtml += (ENCHANTER_INVENTORY[cat] || []).map(key => {
-            const details = getItemDetails(key);
-            if (!details) return '';
+    const listHtml = Object.keys(ENCHANTER_INVENTORY).map(cat => {
+        const items = (ENCHANTER_INVENTORY[cat] || []).filter(k => getItemDetails(k));
+        if (items.length === 0) return '';
+        const cards = items.map(key => {
             const price = window.calculateAdjustedPrice(key, 1.0);
-            return `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm mb-1" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-                <span>${details.name}</span>
-                <div class="flex items-center gap-2">
-                    <span class="text-yellow-300 text-xs font-bold">${price} G</span>
-                    <button type="button" onclick="buyItem('${key}', 'enchanter', ${price}); renderEnchanterShop();" class="btn btn-primary text-xs py-1 px-3" ${player.gold < price ? 'disabled' : ''}>Buy</button>
-                </div>
-            </div>`;
+            return _buildShopBuyCard(key, price, `buyItem('${key}', 'enchanter', ${price}); renderEnchanterShop();`);
         }).join('');
-    });
+        return _buildSegmentedShopSection(cat, catMeta[cat]?.icon || '✨', catMeta[cat]?.accent || 'text-cyan-300 border-cyan-500/40', cards, items.length);
+    }).join('');
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Essence Emporium</h2>
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-80">${listHtml}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderEnchanterMenu()" class="btn btn-secondary">Back</button></div>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-cyan-200 title-glow leading-none">Essence Emporium</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Elemental essences, priming oils &amp; catalyst tools</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${listHtml}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderEnchanterMenu()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 function renderEnchanterEnchant(selectedElement = 'fire') {
@@ -643,40 +812,56 @@ function renderEnchanterEnchant(selectedElement = 'fire') {
     const ownedEssences = player.inventory.items[essenceKey] || 0;
 
     const elemButtons = elemList.map(el =>
-        `<button type="button" onclick="renderEnchanterEnchant('${el}')" class="btn ${selectedElement === el ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-xs py-1 px-2">${capitalize(el)}</button>`
+        `<button type="button" onclick="renderEnchanterEnchant('${el}')" class="btn ${selectedElement === el ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-[11px] py-1 px-2.5">${capitalize(el)}</button>`
     ).join('');
 
     const slots = [
-        { type: 'weapon', label: 'Weapon', gear: player.equippedWeapon, current: player.weaponElement },
-        { type: 'armor',  label: 'Armor',  gear: player.equippedArmor,  current: player.armorElement },
-        { type: 'shield', label: 'Shield', gear: player.equippedShield, current: player.shieldElement }
+        { type: 'weapon', label: 'Weapon', gear: player.equippedWeapon, current: player.weaponElement, icon: '⚔️' },
+        { type: 'armor',  label: 'Armor',  gear: player.equippedArmor,  current: player.armorElement,  icon: '🧥' },
+        { type: 'shield', label: 'Shield', gear: player.equippedShield, current: player.shieldElement, icon: '🛡️' }
     ];
 
     const slotCards = slots.map(s => {
         const valid = s.gear && s.gear.rarity && s.gear.rarity !== 'Broken';
         const cost = valid ? ENCHANTING_COSTS[s.gear.rarity] : null;
         const canInfuse = Boolean(valid && cost && s.current !== selectedElement && player.gold >= cost.gold && ownedEssences >= cost.essence);
+        const alreadyInfused = s.current === selectedElement;
 
-        return `<div class="p-3 bg-slate-800 rounded-lg border border-slate-700 flex justify-between items-center text-left mb-2">
-            <div>
-                <p class="font-bold text-yellow-300">${s.label}: ${s.gear?.name || 'None'}</p>
-                <p class="text-xs text-gray-400">Current Infusion: <span class="text-cyan-300 font-bold">${capitalize(s.current || 'none')}</span></p>
-                ${cost ? `<p class="text-xs text-gray-300 mt-1">Cost: ${cost.gold} G & ${cost.essence}x ${capitalize(selectedElement)} Essence</p>` : `<p class="text-xs text-red-400 mt-1">Cannot infuse Broken/None gear.</p>`}
+        return `<div class="p-3 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${alreadyInfused ? 'border-l-emerald-400' : 'border-l-purple-500'} flex items-center justify-between gap-3 text-left">
+            <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                    <span>${s.icon}</span>
+                    <span class="font-bold text-sm text-yellow-200 truncate">${s.label}: ${s.gear?.name || 'None'}</span>
+                </div>
+                <p class="text-xs text-gray-400 mt-0.5">Current: <span class="text-cyan-300 font-bold">${capitalize(s.current || 'none')}</span></p>
+                ${cost
+                    ? `<div class="flex flex-wrap gap-1.5 mt-1.5">
+                        <span class="text-[10px] px-1.5 py-0.5 rounded border ${player.gold >= cost.gold ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300' : 'bg-red-950/70 border-red-800/60 text-red-300'}">${cost.gold} G</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded border ${ownedEssences >= cost.essence ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300' : 'bg-red-950/70 border-red-800/60 text-red-300'}">${cost.essence}x ${capitalize(selectedElement)} Essence</span>
+                       </div>`
+                    : `<p class="text-[11px] text-red-400 mt-1">Cannot infuse Broken/None gear.</p>`}
             </div>
-            <button type="button" onclick="enchantItem('${s.type}', '${selectedElement}')" class="btn btn-magic text-xs py-1 px-3" ${!canInfuse ? 'disabled' : ''}>Infuse</button>
+            <button type="button" onclick="enchantItem('${s.type}', '${selectedElement}')" class="btn btn-magic text-xs py-1.5 px-3.5 flex-shrink-0" ${!canInfuse ? 'disabled' : ''}>${alreadyInfused ? 'Infused' : 'Infuse'}</button>
         </div>`;
     }).join('');
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Elemental Infusion</h2>
-        <div class="flex flex-wrap justify-center gap-1 mb-2">${elemButtons}</div>
-        <p class="text-center text-xs text-cyan-300 mb-3">Owned ${capitalize(selectedElement)} Essence: <span class="font-bold">${ownedEssences}</span></p>
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2">${slotCards}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderEnchanterMenu()" class="btn btn-secondary">Back</button></div>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-purple-200 title-glow leading-none">Elemental Infusion</h2>
+                <p class="text-[11px] text-cyan-300 mt-0.5">${capitalize(selectedElement)} Essences Owned: <strong class="font-mono">${ownedEssences}</strong></p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        <div class="flex flex-wrap justify-center gap-1 mb-3 flex-shrink-0">${elemButtons}</div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1 space-y-2">${slotCards}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderEnchanterMenu()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 // --- Witch's Coven ---
@@ -692,8 +877,8 @@ function renderWitchsCoven(tab = 'transmute') {
         { key: 'reset_skills', label: 'Reset Skills' }
     ];
 
-    const tabsHtml = `<div class="flex flex-wrap justify-center gap-1 mb-3">` +
-        tabs.map(t => `<button type="button" onclick="renderWitchsCoven('${t.key}')" class="btn ${tab === t.key ? 'bg-purple-700 border-purple-900' : 'btn-secondary'} text-xs py-1 px-2">${t.label}</button>`).join('') +
+    const tabsHtml = `<div class="flex flex-wrap justify-center gap-1 mb-2 flex-shrink-0">` +
+        tabs.map(t => `<button type="button" onclick="renderWitchsCoven('${t.key}')" class="btn ${tab === t.key ? 'bg-purple-700 border-purple-900' : 'btn-secondary'} text-[11px] py-1 px-2.5">${t.label}</button>`).join('') +
         `</div>`;
 
     let bodyHtml = '';
@@ -703,60 +888,85 @@ function renderWitchsCoven(tab = 'transmute') {
         const discountSkill = isBrew ? 'apothecary_wisdom' : 'resonant_synthesis';
         const hasDiscount = player.isSkillActive(discountSkill);
 
-        bodyHtml = Object.entries(WITCH_COVEN_RECIPES)
-            .filter(([, r]) => isBrew ? r.hearts !== undefined : r.hearts === undefined)
-            .map(([rKey, recipe]) => {
-                const out = getItemDetails(recipe.output);
-                const cost = hasDiscount ? Math.floor(recipe.cost * 0.75) : recipe.cost;
-                let canDo = player.gold >= cost && (!isBrew || hearts >= recipe.hearts);
+        const matching = Object.entries(WITCH_COVEN_RECIPES).filter(([, r]) => isBrew ? r.hearts !== undefined : r.hearts === undefined);
+        const buildCovenCard = ([rKey, recipe]) => {
+            const out = getItemDetails(recipe.output);
+            const meta = getItemCardMeta(recipe.output);
+            const cost = hasDiscount ? Math.floor(recipe.cost * 0.75) : recipe.cost;
+            let canDo = player.gold >= cost && (!isBrew || hearts >= recipe.hearts);
 
-                const ings = Object.entries(recipe.ingredients).map(([k, req]) => {
-                    const have = player.inventory.items[k] || 0;
-                    if (have < req) canDo = false;
-                    return `<span class="${have >= req ? 'text-green-400' : 'text-red-400'}">${getItemDetails(k)?.name || k}: ${have}/${req}</span>`;
-                }).join(' • ');
-
-                const fn = isBrew ? 'brewWitchPotion' : 'transmuteWitchItem';
-                return `<div class="p-2 bg-slate-800 rounded border border-slate-700 mb-2 text-left" onmouseover="showTooltip('${recipe.output}', event)" onmouseout="hideTooltip()">
-                    <div class="flex justify-between items-center">
-                        <span class="font-bold text-purple-300 text-sm">${out?.name || recipe.output}</span>
-                        <button type="button" onclick="${fn}('${rKey}')" class="btn btn-magic text-xs py-1 px-3" ${!canDo ? 'disabled' : ''}>${isBrew ? 'Brew' : 'Transmute'} (${cost} G)</button>
-                    </div>
-                    <div class="text-xs mt-1">${ings}</div>
-                </div>`;
+            const ingPills = Object.entries(recipe.ingredients).map(([k, req]) => {
+                const have = player.inventory.items[k] || 0;
+                if (have < req) canDo = false;
+                return `<span class="text-[10px] px-1.5 py-0.5 rounded border ${have >= req ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300' : 'bg-red-950/70 border-red-800/60 text-red-300'}">${getItemDetails(k)?.name || k} ${have}/${req}</span>`;
             }).join('');
+
+            const fn = isBrew ? 'brewWitchPotion' : 'transmuteWitchItem';
+            return `<div class="p-2.5 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${meta.border} flex flex-col justify-between gap-1.5 text-left"
+                         onmouseover="showTooltip('${recipe.output}', event)" onmouseout="hideTooltip()">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-sm leading-none">${meta.icon}</span>
+                            <span class="font-bold text-xs text-purple-200 truncate">${out?.name || recipe.output}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
+                    </div>
+                    <button type="button" onclick="${fn}('${rKey}')" class="btn btn-magic text-[11px] py-1 px-2.5 flex-shrink-0 font-mono" ${!canDo ? 'disabled' : ''}>${cost} G</button>
+                </div>
+                <div class="flex flex-wrap gap-1">${ingPills}</div>
+            </div>`;
+        };
+
+        if (isBrew) {
+            bodyHtml = _buildSegmentedShopSection('Restorative Potions', '🧪', 'text-emerald-300 border-emerald-500/40', matching.map(buildCovenCard).join(''), matching.length);
+        } else {
+            const essences = matching.filter(([k]) => k.startsWith('transmute_'));
+            const greases = matching.filter(([k]) => k.startsWith('craft_'));
+            if (essences.length > 0) bodyHtml += _buildSegmentedShopSection('Elemental Essences', '💎', 'text-purple-300 border-purple-500/40', essences.map(buildCovenCard).join(''), essences.length);
+            if (greases.length > 0) bodyHtml += _buildSegmentedShopSection('Elemental Weapon Greases', '🔥', 'text-amber-300 border-amber-500/40', greases.map(buildCovenCard).join(''), greases.length);
+        }
     } else if (tab === 'transpose') {
-        bodyHtml = `<p class="text-xs text-gray-400 italic mb-3 text-center">Extract legendary weapons and lost grimoires from the souls of fallen deities.</p>` +
-            Object.entries(TRANSPOSITION_RECIPES).map(([rKey, recipe]) => {
-                const out = getItemDetails(recipe.output);
-                let canDo = player.gold >= recipe.cost;
-                const ings = Object.entries(recipe.ingredients).map(([k, req]) => {
-                    const have = player.inventory.items[k] || 0;
-                    if (have < req) canDo = false;
-                    return `<span class="${have >= req ? 'text-green-400' : 'text-red-400'}">${getItemDetails(k)?.name || k}: ${have}/${req}</span>`;
-                }).join(' • ');
-
-                return `<div class="p-3 bg-slate-800 rounded border border-yellow-600/50 mb-2 text-left" onmouseover="showTooltip('${recipe.output}', event)" onmouseout="hideTooltip()">
-                    <div class="flex justify-between items-center">
-                        <span class="font-bold text-yellow-300">${out?.name || recipe.output}</span>
-                        <button type="button" onclick="transposeSoul('${rKey}')" class="btn btn-primary text-xs py-1 px-3" ${!canDo ? 'disabled' : ''}>Transpose</button>
-                    </div>
-                    <div class="text-xs mt-1">${ings}</div>
-                </div>`;
+        const cards = Object.entries(TRANSPOSITION_RECIPES).map(([rKey, recipe]) => {
+            const out = getItemDetails(recipe.output);
+            const meta = getItemCardMeta(recipe.output);
+            let canDo = player.gold >= recipe.cost;
+            const ingPills = Object.entries(recipe.ingredients).map(([k, req]) => {
+                const have = player.inventory.items[k] || 0;
+                if (have < req) canDo = false;
+                return `<span class="text-[10px] px-1.5 py-0.5 rounded border ${have >= req ? 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300' : 'bg-red-950/70 border-red-800/60 text-red-300'}">${getItemDetails(k)?.name || k} ${have}/${req}</span>`;
             }).join('');
+
+            return `<div class="p-3 rounded-lg bg-slate-800/90 border border-yellow-600/50 border-l-4 ${meta.border} flex flex-col justify-between gap-2 text-left"
+                         onmouseover="showTooltip('${recipe.output}', event)" onmouseout="hideTooltip()">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span>${meta.icon}</span>
+                            <span class="font-bold text-sm text-yellow-200 truncate">${out?.name || recipe.output}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
+                    </div>
+                    <button type="button" onclick="transposeSoul('${rKey}')" class="btn btn-primary text-xs py-1 px-3 flex-shrink-0" ${!canDo ? 'disabled' : ''}>Transpose</button>
+                </div>
+                <div class="flex flex-wrap gap-1">${ingPills}</div>
+            </div>`;
+        }).join('');
+        bodyHtml = `<p class="text-xs text-gray-400 italic mb-3">Extract legendary weapons and lost grimoires from the souls of fallen deities.</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cards}</div>`;
     } else if (tab === 'rebirth') {
         const s = WITCH_COVEN_SERVICES;
         bodyHtml = `
-            <div class="space-y-3 text-left">
-                <div class="p-3 bg-slate-800 rounded border border-slate-700 flex justify-between items-center">
+            <div class="space-y-2.5 text-left">
+                <div class="p-3 bg-slate-800 rounded-lg border border-slate-700 flex justify-between items-center">
                     <div>
-                        <p class="font-bold text-yellow-300">Reset Stat Points</p>
+                        <p class="font-bold text-yellow-300 text-sm">Reset Stat Points</p>
                         <p class="text-xs text-gray-400">Cost: ${s.resetStats.gold} G, ${s.resetStats.hearts} Undying Hearts</p>
                     </div>
                     <button type="button" onclick="resetStatsCoven()" class="btn btn-action text-xs py-1 px-3" ${player.gold < s.resetStats.gold || hearts < s.resetStats.hearts ? 'disabled' : ''}>Reset Stats</button>
                 </div>
-                <div class="p-3 bg-slate-800 rounded border border-slate-700">
-                    <p class="font-bold text-purple-300 mb-1">Change Race (${s.changeRace.gold} G, ${s.changeRace.hearts} Hearts)</p>
+                <div class="p-3 bg-slate-800 rounded-lg border border-slate-700">
+                    <p class="font-bold text-purple-300 text-sm mb-1.5">Change Race (${s.changeRace.gold} G, ${s.changeRace.hearts} Hearts)</p>
                     <div class="flex gap-2 items-center">
                         <select id="race-change-select" onchange="document.getElementById('race-change-select-affinity').classList.toggle('hidden', this.value !== 'Elementals')" class="bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs flex-grow text-white">
                             ${Object.keys(RACES).map(r => `<option value="${r}" ${player.race === r ? 'selected' : ''}>${r}</option>`).join('')}
@@ -767,8 +977,8 @@ function renderWitchsCoven(tab = 'transmute') {
                         <button type="button" onclick="changeCharacterAspect('race', document.getElementById('race-change-select').value)" class="btn btn-magic text-xs py-1 px-3" ${player.gold < s.changeRace.gold || hearts < s.changeRace.hearts ? 'disabled' : ''}>Reborn</button>
                     </div>
                 </div>
-                <div class="p-3 bg-slate-800 rounded border border-slate-700">
-                    <p class="font-bold text-purple-300 mb-1">Change Class (${s.changeClass.gold} G, ${s.changeClass.hearts} Hearts)</p>
+                <div class="p-3 bg-slate-800 rounded-lg border border-slate-700">
+                    <p class="font-bold text-purple-300 text-sm mb-1.5">Change Class (${s.changeClass.gold} G, ${s.changeClass.hearts} Hearts)</p>
                     <div class="flex gap-2">
                         <select id="class-change-select" class="bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs flex-grow text-white">
                             ${Object.entries(CLASSES).map(([k, c]) => `<option value="${k}" ${player._classKey === k ? 'selected' : ''}>${c.name}</option>`).join('')}
@@ -776,8 +986,8 @@ function renderWitchsCoven(tab = 'transmute') {
                         <button type="button" onclick="changeCharacterAspect('class', document.getElementById('class-change-select').value)" class="btn btn-magic text-xs py-1 px-3" ${player.gold < s.changeClass.gold || hearts < s.changeClass.hearts ? 'disabled' : ''}>Reclass</button>
                     </div>
                 </div>
-                <div class="p-3 bg-slate-800 rounded border border-slate-700">
-                    <p class="font-bold text-purple-300 mb-1">Change Background (${s.changeBackground.gold} G, ${s.changeBackground.hearts} Hearts)</p>
+                <div class="p-3 bg-slate-800 rounded-lg border border-slate-700">
+                    <p class="font-bold text-purple-300 text-sm mb-1.5">Change Background (${s.changeBackground.gold} G, ${s.changeBackground.hearts} Hearts)</p>
                     <div class="flex gap-2">
                         <select id="bg-change-select" class="bg-slate-900 border border-slate-600 rounded px-2 py-1 text-xs flex-grow text-white">
                             ${Object.entries(BACKGROUNDS).map(([k, b]) => `<option value="${k}" ${player.backgroundKey === k ? 'selected' : ''}>${b.name}</option>`).join('')}
@@ -795,24 +1005,31 @@ function renderWitchsCoven(tab = 'transmute') {
         const totalGold = srv.base.gold + (spentMastery * srv.perMastery.gold);
         const totalHearts = srv.base.hearts + (spentMastery * srv.perMastery.hearts);
 
-        bodyHtml = `<div class="p-4 bg-slate-800 rounded-lg border border-purple-700 text-center">
+        bodyHtml = `<div class="p-5 bg-slate-800 rounded-lg border border-purple-700 text-center max-w-md mx-auto mt-4">
             <h3 class="font-bold text-xl text-purple-300 mb-2">Unravel the Constellation</h3>
             <p class="text-sm text-gray-300 mb-4">Refunds all spent Skill Points and Mastery Points, resetting your tree to The First Breath.</p>
-            <p class="text-sm font-bold text-yellow-300 mb-4">Cost: ${totalGold} G & ${totalHearts} Undying Hearts</p>
+            <p class="text-sm font-bold text-yellow-300 mb-4">Cost: ${totalGold} G &amp; ${totalHearts} Undying Hearts</p>
             <button type="button" onclick="resetSkillsCoven()" class="btn btn-action px-6 py-2" ${player.gold < totalGold || hearts < totalHearts ? 'disabled' : ''}>Reset Skill Tree</button>
         </div>`;
     }
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-1 text-center title-glow">Witch's Coven</h2>
-        <p class="text-center text-xs text-purple-300 mb-2">Undying Hearts Owned: <span class="font-bold">${hearts}</span></p>
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-purple-200 title-glow leading-none">Witch's Coven</h2>
+                <p class="text-[11px] text-purple-300 mt-0.5">Undying Hearts Owned: <strong class="font-mono">${hearts}</strong></p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
         ${tabsHtml}
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-72">${bodyHtml}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderArcaneQuarter()" class="btn btn-secondary">Back</button></div>
-    </div>`;
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${bodyHtml}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderArcaneQuarter()" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 // =============================================================================
@@ -1028,31 +1245,46 @@ function renderNpcInventory() {
     const ally = player.npcAlly;
 
     const equippedHtml = [
-        { type: 'weapon', label: 'Weapon', item: ally.equippedWeapon, def: 'Fists' },
-        { type: 'catalyst', label: 'Catalyst', item: ally.equippedCatalyst, def: 'None' },
-        { type: 'armor', label: 'Armor', item: ally.equippedArmor, def: 'Traveler’s Armor' },
-        { type: 'shield', label: 'Shield', item: ally.equippedShield, def: 'None' }
-    ].map(slot => `
-        <div class="flex justify-between items-center p-2 bg-slate-800 rounded text-xs mb-1">
-            <span><strong>${slot.label}:</strong> ${slot.item?.name || slot.def}</span>
-            ${slot.item && slot.item.name !== slot.def ? `<button type="button" onclick="unequipAllyGearToPlayer('${slot.type}')" class="btn btn-action text-[10px] py-0.5 px-2">Unequip</button>` : ''}
-        </div>`).join('');
+        { type: 'weapon', label: 'Weapon', icon: '⚔️', item: ally.equippedWeapon, def: 'Fists' },
+        { type: 'catalyst', label: 'Catalyst', icon: '🔮', item: ally.equippedCatalyst, def: 'None' },
+        { type: 'armor', label: 'Armor', icon: '🧥', item: ally.equippedArmor, def: 'Traveler’s Armor' },
+        { type: 'shield', label: 'Shield', icon: '🛡️', item: ally.equippedShield, def: 'None' }
+    ].map(slot => {
+        const key = slot.item?.key;
+        const meta = key ? getItemCardMeta(key) : { border: 'border-l-slate-600', subtitle: 'Default' };
+        return `<div class="p-2 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 mb-1.5">
+            <div class="min-w-0">
+                <div class="text-xs font-bold text-white truncate">${slot.icon} ${slot.label}: <span class="text-yellow-200">${slot.item?.name || slot.def}</span></div>
+                <p class="text-[10px] text-gray-400 truncate">${meta.subtitle}</p>
+            </div>
+            ${slot.item && slot.item.name !== slot.def ? `<button type="button" onclick="unequipAllyGearToPlayer('${slot.type}')" class="btn btn-action text-[10px] py-0.5 px-2 flex-shrink-0">Unequip</button>` : ''}
+        </div>`;
+    }).join('');
 
-    const allyBagHtml = Object.entries(ally.inventory.items || {}).map(([k, qty]) => `
-        <div class="flex justify-between items-center p-1.5 bg-slate-800 rounded text-xs mb-1">
-            <span>${getItemDetails(k)?.name || k} (x${qty})</span>
-            <button type="button" onclick="takeConsumableFromAlly('${k}')" class="btn btn-secondary text-[10px] py-0.5 px-2">Take</button>
-        </div>`).join('') || '<p class="text-xs text-gray-500 italic">Empty pouch.</p>';
+    const allyBagHtml = Object.entries(ally.inventory.items || {}).map(([k, qty]) => {
+        const meta = getItemCardMeta(k);
+        return `<div class="p-2 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 mb-1.5" onmouseover="showTooltip('${k}', event)" onmouseout="hideTooltip()">
+            <div class="min-w-0">
+                <span class="text-xs font-bold text-white truncate">${meta.icon} ${getItemDetails(k)?.name || k} <span class="text-emerald-300 font-mono">x${qty}</span></span>
+                <p class="text-[10px] text-gray-400 truncate">${meta.subtitle}</p>
+            </div>
+            <button type="button" onclick="takeConsumableFromAlly('${k}')" class="btn btn-secondary text-[10px] py-0.5 px-2 flex-shrink-0">Take</button>
+        </div>`;
+    }).join('') || '<p class="text-xs text-gray-500 italic">Empty pouch.</p>';
 
-    // Transferable player consumables & unequipped gear
     const potKeys = Object.keys(player.inventory.items || {}).filter(k =>
         (player.inventory.items[k] || 0) > 0 && ['healing', 'mana_restore', 'buff'].includes(ITEMS[k]?.type)
-    );
-    const givePotsHtml = potKeys.map(k => `
-        <div class="flex justify-between items-center p-1.5 bg-slate-800 rounded text-xs mb-1">
-            <span>${ITEMS[k].name} (x${player.inventory.items[k]})</span>
-            <button type="button" onclick="giveConsumableToAlly('${k}')" class="btn btn-item text-[10px] py-0.5 px-2">Give</button>
-        </div>`).join('');
+    ).sort();
+    const givePotsHtml = potKeys.map(k => {
+        const meta = getItemCardMeta(k);
+        return `<div class="p-2 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 mb-1.5" onmouseover="showTooltip('${k}', event)" onmouseout="hideTooltip()">
+            <div class="min-w-0">
+                <span class="text-xs font-bold text-white truncate">${meta.icon} ${ITEMS[k].name} <span class="text-gray-300 font-mono">x${player.inventory.items[k]}</span></span>
+                <p class="text-[10px] text-gray-400 truncate">${meta.subtitle}</p>
+            </div>
+            <button type="button" onclick="giveConsumableToAlly('${k}')" class="btn btn-item text-[10px] py-0.5 px-2 flex-shrink-0">Give</button>
+        </div>`;
+    }).join('');
 
     const gearCats = [
         { cat: 'weapons', equipped: findKeyByInstance(WEAPONS, player.equippedWeapon) },
@@ -1064,36 +1296,52 @@ function renderNpcInventory() {
     gearCats.forEach(({ cat, equipped }) => {
         const counts = {};
         (player.inventory[cat] || []).forEach(k => { if (getItemDetails(k)?.price > 0) counts[k] = (counts[k] || 0) + 1; });
-        Object.keys(counts).forEach(k => {
+        Object.keys(counts).sort().forEach(k => {
             if (counts[k] - (k === equipped ? 1 : 0) <= 0) return;
-            giveGearHtml += `<div class="flex justify-between items-center p-1.5 bg-slate-800 rounded text-xs mb-1">
-                <span>${getItemDetails(k).name}</span>
-                <button type="button" onclick="equipAllyGearFromPlayer('${cat}', '${k}')" class="btn btn-primary text-[10px] py-0.5 px-2">Equip on Ally</button>
+            const meta = getItemCardMeta(k);
+            giveGearHtml += `<div class="p-2 rounded-lg bg-slate-800/90 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 mb-1.5" onmouseover="showTooltip('${k}', event)" onmouseout="hideTooltip()">
+                <div class="min-w-0">
+                    <div class="text-xs font-bold text-white truncate">${meta.icon} ${getItemDetails(k).name}</div>
+                    <p class="text-[10px] text-gray-400 truncate">${meta.subtitle}</p>
+                </div>
+                <button type="button" onclick="equipAllyGearFromPlayer('${cat}', '${k}')" class="btn btn-primary text-[10px] py-0.5 px-2 flex-shrink-0">Equip</button>
             </div>`;
         });
     });
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-2xl mb-2 text-center title-glow">${ally.name}'s Equipment & Pouch</h2>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 flex-grow overflow-y-auto inventory-scrollbar pr-1 h-72">
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
             <div>
-                <h4 class="text-xs font-bold text-yellow-300 uppercase mb-1">Equipped</h4>
-                ${equippedHtml}
-                <h4 class="text-xs font-bold text-yellow-300 uppercase mt-3 mb-1">Ally Pouch</h4>
-                ${allyBagHtml}
+                <h2 class="font-medieval text-2xl text-blue-200 title-glow leading-none">${ally.name}'s Gear &amp; Pouch</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Lvl ${ally.level} ${ally.race} ${ally.class}</p>
             </div>
-            <div>
-                <h4 class="text-xs font-bold text-cyan-300 uppercase mb-1">Equip From Your Bag</h4>
-                ${giveGearHtml || '<p class="text-xs text-gray-500 italic mb-2">No spare gear.</p>'}
-                <h4 class="text-xs font-bold text-green-300 uppercase mt-3 mb-1">Give Consumables</h4>
-                ${givePotsHtml || '<p class="text-xs text-gray-500 italic">No potions to give.</p>'}
+            <span class="text-xs font-mono text-cyan-300">HP ${ally.hp}/${ally.maxHp} • MP ${ally.mp}/${ally.maxMp}</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1 min-h-0 overflow-hidden">
+            <div class="bg-slate-900/50 p-2 rounded-lg border border-slate-700/80 flex flex-col min-h-0 overflow-hidden">
+                <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+                    <h4 class="text-xs font-bold text-yellow-300 uppercase border-b border-yellow-500/30 pb-1 mb-2">🛡️ Equipped Loadout</h4>
+                    ${equippedHtml}
+                    <h4 class="text-xs font-bold text-emerald-300 uppercase border-b border-emerald-500/30 pb-1 mt-3 mb-2">🎒 Ally Pouch</h4>
+                    ${allyBagHtml}
+                </div>
+            </div>
+            <div class="bg-slate-900/50 p-2 rounded-lg border border-slate-700/80 flex flex-col min-h-0 overflow-hidden">
+                <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+                    <h4 class="text-xs font-bold text-cyan-300 uppercase border-b border-cyan-500/30 pb-1 mb-2">⚔️ Equip From Your Bag</h4>
+                    ${giveGearHtml || '<p class="text-xs text-gray-500 italic mb-2">No spare gear.</p>'}
+                    <h4 class="text-xs font-bold text-green-300 uppercase border-b border-green-500/30 pb-1 mt-3 mb-2">🧪 Give Consumables</h4>
+                    ${givePotsHtml || '<p class="text-xs text-gray-500 italic">No potions to give.</p>'}
+                </div>
             </div>
         </div>
-        <div class="text-center mt-3"><button type="button" onclick="renderBarracks()" class="btn btn-secondary">Back to Barracks</button></div>
-    </div>`;
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderBarracks()" class="btn btn-secondary text-sm px-5 py-1.5">Back to Barracks</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
 function renderNpcSpellTraining() {
@@ -1327,28 +1575,38 @@ function renderTreasureNode() {
 
 function renderMerchantNode() {
     gameState.currentView = 'event_shop';
-    const items = Object.values(TRAVELING_MERCHANT_STOCK).flat().filter(k => getItemDetails(k));
+    const catMeta = {
+        'Potions & Utility':       { icon: '🧪', accent: 'text-emerald-300 border-emerald-500/40' },
+        'Rare Alchemy & Essences': { icon: '💎', accent: 'text-purple-300 border-purple-500/40' },
+        'Low-Tier Gear':           { icon: '⚔️', accent: 'text-amber-300 border-amber-500/40' }
+    };
 
-    const listHtml = items.map(key => {
-        const d = getItemDetails(key);
-        const price = window.calculateAdjustedPrice(key, 1.0);
-        return `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm mb-1" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-            <span>${d.name}</span>
-            <div class="flex items-center gap-2">
-                <span class="text-yellow-300 text-xs font-bold">${price} G</span>
-                <button type="button" onclick="buyItem('${key}', 'event_shop', ${price})" class="btn btn-primary text-xs py-1 px-3" ${player.gold < price ? 'disabled' : ''}>Buy</button>
-            </div>
-        </div>`;
+    const listHtml = Object.entries(TRAVELING_MERCHANT_STOCK).map(([cat, keys]) => {
+        const valid = (keys || []).filter(k => getItemDetails(k));
+        if (valid.length === 0) return '';
+        const cards = valid.map(key => {
+            const price = window.calculateAdjustedPrice(key, 1.0);
+            return _buildShopBuyCard(key, price, `buyItem('${key}', 'event_shop', ${price})`);
+        }).join('');
+        return _buildSegmentedShopSection(cat, catMeta[cat]?.icon || '🛍️', catMeta[cat]?.accent || 'text-yellow-300 border-yellow-500/40', cards, valid.length);
     }).join('');
 
     const container = document.createElement('div');
-    container.className = 'w-full h-full flex flex-col';
-    container.innerHTML = `<div class="w-full h-full flex flex-col">
-        <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Traveling Merchant</h2>
-        <div class="flex-grow overflow-y-auto inventory-scrollbar pr-2 h-72">${listHtml}</div>
-        <div class="text-center mt-3"><button type="button" onclick="renderBiomeMap(gameState.currentMap.biomeKey)" class="btn btn-primary">Continue Expedition</button></div>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-amber-200 title-glow leading-none">Traveling Merchant</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Field rations, essences &amp; emergency gear</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">${listHtml}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderBiomeMap(gameState.currentMap.biomeKey)" class="btn btn-primary text-sm px-5 py-1.5">Continue Expedition</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 const renderEventShop = renderMerchantNode;
 
@@ -1513,20 +1771,49 @@ function renderPostBattleMenu() {
 
 function renderOnFieldCookingUI() {
     const known = (player.knownCookingRecipes || []).filter(k => COOKING_RECIPES[k]);
-    const listHtml = known.length === 0
-        ? `<p class="text-gray-400 text-center">You do not know any cooking recipes yet!</p>`
-        : known.map(key => {
+    const tiers = [1, 2, 3];
+    const tierAccent = {
+        1: 'text-emerald-300 border-emerald-500/40',
+        2: 'text-sky-300 border-sky-500/40',
+        3: 'text-amber-300 border-amber-500/40'
+    };
+
+    const sectionsHtml = tiers.map(t => {
+        const list = known.filter(k => COOKING_RECIPES[k].tier === t);
+        if (list.length === 0) return '';
+        const cards = list.map(key => {
             const r = COOKING_RECIPES[key];
-            return `<button type="button" onclick="executeOnFieldCooking('${key}')" class="btn btn-item w-full text-left mb-2" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()">
-                <div class="flex justify-between"><span>${r.name}</span><span class="text-xs">Tier ${r.tier}</span></div>
+            const effParts = [];
+            if (r.effect?.heal) effParts.push(`+${r.effect.heal} HP`);
+            (r.effect?.buffs || []).forEach(b => {
+                const val = b.stat === 'movement_speed' ? `+${b.value} Move` : (b.stat.includes('regen') ? `+${Math.round(b.value * 100)}%` : `+${Math.round((b.value - 1) * 100)}%`);
+                effParts.push(`${val} ${capitalize(b.stat.replace(/_/g, ' '))}`);
+            });
+            return `<button type="button" onclick="hideTooltip(); executeOnFieldCooking('${key}')" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()"
+                class="w-full text-left p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/90 border border-slate-600/80 border-l-4 border-l-emerald-400 transition-all">
+                <div class="font-bold text-xs text-white truncate">🍲 ${r.name}</div>
+                <p class="text-[11px] text-amber-300/90 mt-0.5 truncate">${effParts.join(' • ')}</p>
             </button>`;
         }).join('');
+        return _buildSegmentedShopSection(`Tier ${t} Meals`, '🍲', tierAccent[t], cards, list.length);
+    }).join('');
 
     const container = document.createElement('div');
-    container.innerHTML = `<div class="w-full text-center">
-        <h2 class="font-medieval text-3xl mb-4 title-glow">On-Field Cooking</h2>
-        <div class="h-72 overflow-y-auto inventory-scrollbar pr-2 mb-4">${listHtml}</div>
-        <button type="button" onclick="renderBattleGrid()" class="btn btn-secondary">Cancel</button>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div>
+                <h2 class="font-medieval text-2xl text-emerald-300 title-glow leading-none">On-Field Cooking</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Missing ingredients are automatically substituted with MP</p>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-blue-950/80 border border-blue-600/60 text-blue-300">MP: ${player.mp}/${player.maxMp}</span>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+            ${sectionsHtml || '<p class="text-gray-400 text-center mt-8">You do not know any cooking recipes yet!</p>'}
+        </div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="renderBattleGrid()" class="btn btn-secondary text-sm px-5 py-1.5">Back to Battlefield</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }

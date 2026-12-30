@@ -269,14 +269,37 @@ function updateStatsView() {
 // SECTION 4: CHARACTER SHEET & STAT ALLOCATION
 // =============================================================================
 
-function _buildCharSheetMainStats(currentStatPoints) {
+function getStatDisplayMode() {
+    if (player && (player.statDisplayMode === 'simple' || player.statDisplayMode === 'detailed')) {
+        return player.statDisplayMode;
+    }
+    try {
+        const saved = localStorage.getItem('cocStatDisplayMode');
+        if (saved === 'simple' || saved === 'detailed') return saved;
+    } catch (e) {}
+    return 'simple';
+}
+
+window.setStatDisplayMode = function(mode) {
+    const cleanMode = mode === 'detailed' ? 'detailed' : 'simple';
+    if (player) player.statDisplayMode = cleanMode;
+    try { localStorage.setItem('cocStatDisplayMode', cleanMode); } catch (e) {}
+    addToLog(`Character Sheet set to <span class="font-bold">${cleanMode === 'detailed' ? 'Detailed Stats' : 'Simple Stats'}</span>.`, 'text-cyan-300');
+    if (typeof saveGame === 'function') saveGame(false, false);
+    if (gameState.currentView === 'settings') renderSettingsMenu(lastViewBeforeInventory);
+    else if (gameState.currentView === 'character_sheet' || gameState.currentView === 'character_sheet_levelup') {
+        renderCharacterSheet(gameState.currentView === 'character_sheet_levelup');
+    }
+};
+
+function _buildCharSheetMainStats(currentStatPoints, disableAllocation = false) {
     const mainStats = ['vigor', 'focus', 'stamina', 'strength', 'intelligence', 'luck'];
     return mainStats.map(stat => {
         const bonusKey = 'bonus' + capitalize(stat);
         const totalStat = (player[stat] || 0) + (player[bonusKey] || 0);
         const spentThisSession = (player[bonusKey] || 0) - (characterSheetOriginalStats[bonusKey] || 0);
-        const canDecrease = spentThisSession >= statAllocationAmount;
-        const canIncrease = currentStatPoints >= statAllocationAmount;
+        const canDecrease = !disableAllocation && spentThisSession >= statAllocationAmount;
+        const canIncrease = !disableAllocation && currentStatPoints >= statAllocationAmount;
 
         return `<div class="grid grid-cols-3 items-center bg-slate-800 px-1 py-0.5 rounded">
             <span class="font-semibold capitalize text-sm col-span-1">${stat}</span>
@@ -289,81 +312,284 @@ function _buildCharSheetMainStats(currentStatPoints) {
     }).join('');
 }
 
+/**
+ * Builds the compact Derived Stats summary rows for Simple Stats mode.
+ */
 function _buildCharSheetDerivedStats() {
-    const derivedStats = {
-        'Max HP': 'maxHp', 'Max MP': 'maxMp',
-        'Physical Def': 'physicalDefense', 'Magical Def': 'magicalDefense',
-        'Physical Dmg Bonus': 'physicalDamageBonus', 'Magical Dmg Bonus': 'magicalDamageBonus',
-        'Crit Chance': 'critChance', 'Evasion Chance': 'evasionChance', 'Debuff Resist': 'resistanceChance'
-    };
+    const moveSpeed = typeof player.getMovementSpeed === 'function' ? player.getMovementSpeed() : 3;
+    const rows = [
+        ['Max HP', player.maxHp, 'text-red-300'],
+        ['Max MP', player.maxMp, 'text-blue-300'],
+        ['Phys Defense', Math.floor(player.physicalDefense), 'text-gray-200'],
+        ['Mag Defense', Math.floor(player.magicalDefense), 'text-purple-200'],
+        ['Phys Dmg Bonus', `+${player.physicalDamageBonus}`, 'text-orange-300'],
+        ['Mag Dmg Bonus', `+${player.magicalDamageBonus}`, 'text-cyan-300'],
+        ['Crit Chance', `${(player.critChance * 100).toFixed(1)}%`, 'text-yellow-300'],
+        ['Evasion Chance', `${(player.evasionChance * 100).toFixed(1)}%`, 'text-teal-300'],
+        ['Debuff Resist', `${(player.resistanceChance * 100).toFixed(1)}%`, 'text-indigo-300'],
+        ['Move Speed', `${moveSpeed} tiles`, 'text-green-300']
+    ];
 
-    const originalState = characterSheetOriginalStats ? player.clone(characterSheetOriginalStats) : player;
-
-    return Object.entries(derivedStats).map(([label, key]) => {
-        const curVal = player[key];
-        const origVal = originalState[key];
-        let display = 'N/A';
-        let changed = false;
-
-        if (typeof curVal === 'number') {
-            if (key.includes('Chance') || key.includes('Resist')) {
-                changed = Math.round(curVal * 1000) !== Math.round(origVal * 1000);
-                display = `${(curVal * 100).toFixed(1)}%`;
-            } else {
-                changed = Math.floor(curVal) !== Math.floor(origVal);
-                display = Math.floor(curVal);
-            }
-        }
-
-        const hl = changed ? 'text-green-400 font-bold' : '';
-        return `<div class="flex justify-between text-xs"><span class="${hl}">${label}:</span><span class="font-semibold ${hl}">${display}</span></div>`;
-    }).join('');
+    return rows.map(([label, value, colorClass]) => `
+        <div class="flex justify-between text-xs border-b border-slate-700/40 last:border-b-0 py-0.5">
+            <span class="text-gray-300">${label}</span>
+            <span class="font-mono font-semibold ${colorClass}">${value}</span>
+        </div>`).join('');
 }
 
+/**
+ * Builds the Racial Passive and Class Signature Ability HTML blocks for the Character Sheet.
+ */
 function _buildCharSheetAbilities() {
-    const racial = RACES[player.race]?.passive;
-    let racialPassiveHtml = '<p class="text-gray-500">None</p>';
-    if (racial) {
-        racialPassiveHtml = `<p class="font-semibold text-cyan-300">${racial.name}</p>
-            <p class="text-gray-400 mt-1">${racial.description}</p>`;
-        if (racial.evolutionDescription && player.level >= 20) {
-            racialPassiveHtml += `<p class="text-green-400 mt-1">Level 20+ Evolution: ${racial.evolutionDescription}</p>`;
-        }
+    const raceData = typeof RACES !== 'undefined' ? RACES[player.race] : null;
+    const passive = raceData?.passive;
+    let racialPassiveHtml = `<p class="text-gray-500 italic">None</p>`;
+
+    if (passive) {
+        const isEvolved = player.level >= 20;
+        const affinityTag = (player.race === 'Elementals' && player.elementalAffinity)
+            ? ` <span class="text-cyan-300">[${capitalize(player.elementalAffinity)}]</span>`
+            : '';
+        const evoHtml = passive.evolutionDescription
+            ? `<p class="mt-1 text-[11px] ${isEvolved ? 'text-green-400' : 'text-gray-500'}"><strong>${isEvolved ? 'Evolved (Lv 20+):' : 'Evolves at Lv 20:'}</strong> ${passive.evolutionDescription}</p>`
+            : '';
+
+        racialPassiveHtml = `
+            <p class="font-bold text-cyan-300">${passive.name}${affinityTag}</p>
+            <p class="text-gray-300 mt-0.5">${passive.description}</p>
+            ${evoHtml}`;
     }
 
-    const sig = player.signatureAbilityData;
-    let classAbilityHtml = '<p class="text-gray-500">None</p>';
+    const sig = player.signatureAbilityData || (
+        typeof CLASSES !== 'undefined' && player._classKey ? CLASSES[player._classKey]?.signatureAbility : null
+    );
+    let classAbilityHtml = `<p class="text-gray-500 italic">None</p>`;
+
     if (sig) {
-        classAbilityHtml = `<p class="font-semibold text-cyan-300">${sig.name} <span class="text-gray-400 font-normal">(${capitalize(sig.type)})</span></p>
-            <p class="text-gray-400 mt-1">${sig.description}</p>`;
-        if (sig.cost > 0 && sig.type !== 'toggle') {
-            classAbilityHtml += `<p class="text-blue-400 text-xs">Cost: ${sig.cost} MP</p>`;
-        }
+        const costText = sig.cost > 0 ? ` • <span class="text-blue-400">${sig.cost} MP</span>` : '';
+        classAbilityHtml = `
+            <p class="font-bold text-yellow-300">${sig.name} <span class="text-[11px] text-gray-400 font-normal">(${capitalize(sig.type)})${costText}</span></p>
+            <p class="text-gray-300 mt-0.5">${sig.description}</p>`;
     }
 
     return { racialPassiveHtml, classAbilityHtml };
 }
 
+/**
+ * Builds the active kitchen meal buffs tracker shared by Simple and Detailed Stats views.
+ */
 function _buildCharSheetFoodBuffs() {
-    const keys = Object.keys(player.foodBuffs || {});
-    if (keys.length === 0) return '<p class="text-center text-gray-500 text-xs">None</p>';
+    const buffs = player?.foodBuffs || {};
+    const entries = Object.entries(buffs).filter(([, data]) => data && data.duration > 0);
 
-    return keys.map(buffKey => {
-        const buff = player.foodBuffs[buffKey];
-        const statName = capitalize(buffKey.replace(/_/g, ' '));
-        const val = buffKey === 'movement_speed'
-            ? `+${buff.value}`
-            : (buffKey.includes('regen_percent') ? `+${Math.round(buff.value * 100)}%` : `+${((buff.value - 1) * 100).toFixed(0)}%`);
-        return `<div class="flex justify-between text-xs"><span>${statName}:</span><span class="font-semibold text-green-400">${val} (${buff.duration} enc.)</span></div>`;
+    if (entries.length === 0) {
+        return `<p class="text-[11px] text-gray-500 italic">No active meal buffs.</p>`;
+    }
+
+    return entries.map(([stat, data]) => {
+        const label = capitalize(stat.replace(/_/g, ' '));
+        let valueText;
+        if (stat === 'movement_speed') {
+            valueText = `+${data.value} tiles`;
+        } else if (stat.includes('regen_percent')) {
+            valueText = `+${Math.round(data.value * 100)}%/turn`;
+        } else {
+            valueText = `+${Math.round((data.value - 1) * 100)}%`;
+        }
+
+        return `<div class="flex justify-between text-[11px] text-amber-300">
+            <span>🍲 ${label}: <strong>${valueText}</strong></span>
+            <span class="font-mono text-gray-400">${data.duration} enc</span>
+        </div>`;
     }).join('');
 }
 
-function renderCharacterSheet(isLevelUp = false) {
-    if (gameState.currentView === 'battle') {
-        addToLog("You cannot access your character sheet during combat!", 'text-red-400');
-        return;
+function _buildDetailedStatsBreakdown(isInBattle) {
+    const weapon = player.equippedWeapon || WEAPONS['fists'];
+    const armor = player.equippedArmor || ARMOR['travelers_garb'];
+    const shield = player.equippedShield || SHIELDS['no_shield'];
+    const catalyst = player.equippedCatalyst || CATALYSTS['no_catalyst'];
+    const toggles = player.skillToggles || {};
+    const effects = player.statusEffects || {};
+
+    // Live combat defense snapshots
+    const physDefStats = typeof player._getDefenseStats === 'function'
+        ? player._getDefenseStats(false, 'none')
+        : { dodge: player.evasionChance, parry: 0, block: 0, flatDef: player.physicalDefense, gearPercent: 0, damageMultiplier: 1 };
+    const magDefStats = typeof player._getDefenseStats === 'function'
+        ? player._getDefenseStats(true, 'none')
+        : { dodge: player.evasionChance, parry: 0, block: 0, flatDef: player.magicalDefense, gearPercent: 0, damageMultiplier: 1 };
+
+    // 1. Attribute Breakdown (Base + Allocated = Total)
+    const attrRows = ['vigor', 'focus', 'stamina', 'strength', 'intelligence', 'luck'].map(stat => {
+        const base = player[stat] || 0;
+        const alloc = player['bonus' + capitalize(stat)] || 0;
+        return `<div class="flex justify-between text-[11px] border-b border-slate-700/40 py-0.5">
+            <span class="capitalize text-gray-300">${stat}</span>
+            <span class="font-mono"><span class="text-gray-400">${base}</span> + <span class="text-green-400">${alloc}</span> = <strong class="text-white">${base + alloc}</strong></span>
+        </div>`;
+    }).join('');
+
+    // 2. Offense & Scaling Breakdown
+    const effDice = typeof getEffectiveWeaponDice === 'function' ? getEffectiveWeaponDice(weapon, player) : (weapon.damage || [1, 4]);
+    let scalingVal = player.physicalDamageBonus;
+    let scalingLabel = 'Strength';
+    if (weapon.effect?.intScaling) {
+        scalingVal += Math.floor(player.magicalDamageBonus * weapon.effect.intScaling);
+        scalingLabel = `Str + ${Math.round(weapon.effect.intScaling * 100)}% Int`;
+    } else if (weapon.effect?.adaptiveScaling && player.magicalDamageBonus > scalingVal) {
+        scalingVal = player.magicalDamageBonus;
+        scalingLabel = 'Adaptive (Int)';
     }
+    const scaleMult = 1 + (scalingVal / 20);
+    const scaleFlat = Math.floor(scalingVal / 5);
+
+    // Active Offensive Multipliers
+    let physMult = 1.0;
+    const activeOffMods = [];
+    const addOff = (label, mult) => { physMult *= mult; activeOffMods.push(`${label} (x${mult.toFixed(2)})`); };
+
+    if (player.isSkillActive('muscle_control')) addOff('Kinetic Awakening', 1.05);
+    if (player.isSkillActive('power_strengthening') && typeof STR_WEAPONS_CHECK !== 'undefined' && STR_WEAPONS_CHECK.includes(weapon.class)) addOff('Titanic Grip', 1.10);
+    if (player.isSkillActive('dextrous_control') && typeof DEX_WEAPONS_CHECK !== 'undefined' && DEX_WEAPONS_CHECK.includes(weapon.class)) addOff('Flow State', 1.10);
+    if (player.race === 'Dragonborn') addOff('Bloodline', player.level >= 20 ? 1.20 : 1.10);
+    if (player.foodBuffs?.physical_damage) addOff('Meal', player.foodBuffs.physical_damage.value);
+    if (toggles['barbaric_strength']) addOff('Reckless Abandon', 1.25);
+    if (toggles['nihility_form']) addOff('Nihility Form', 1.25);
+    if (toggles['avatar_of_tempest']) addOff('Avatar of Tempest', 1.30);
+    if (effects.buff_strength) addOff('Flame Strength', effects.buff_strength.multiplier || 1.5);
+    if (effects.buff_chaos_strength) addOff('Chaos Blood', effects.buff_chaos_strength.strMultiplier || 2.0);
+    if (effects.buff_titan) addOff("Titan's Blood", effects.buff_titan.strMultiplier || 1.5);
+    if (effects.buff_enrage) addOff('Enrage', 1.50);
+    if (effects.buff_gore_howl) addOff('Gore-Crazed Howl', 1.50);
+    if (effects.buff_crimson_penance) addOff('Crimson Penance', 1.25);
+    if (effects.buff_stormhearted) addOff('Stormhearted', 1.30);
+    if (effects.buff_magmatic_stress) addOff('Heating Rock', 1.25);
+    if (effects.buff_lithic_aura) addOff('Lithic Aura', 1.25);
+    if (effects.buff_final_horizon) addOff('Final Horizon', 1.25);
+    if (effects.buff_valhalla) addOff("Einherjar's Vigor", effects.buff_valhalla.atkMult || 1.20);
+    if (weapon.class === 'Curved Sword' && (player.curvedSwordMomentum || 0) > 0) {
+        const mPer = weapon.key === 'unending_dance' ? 0.05 : 0.025;
+        addOff(`Momentum x${player.curvedSwordMomentum}`, 1 + player.curvedSwordMomentum * mPer);
+    }
+
+    // Effective Crit & Pierce
+    let effCrit = player.critChance + (weapon.class === 'Dagger' ? 0.10 : 0) + (weapon.effect?.critChance || 0);
+    if (effects.buff_whetstone?.critEnable) effCrit += 0.10;
+    if (effects.bonus_crit?.critChance) effCrit += effects.bonus_crit.critChance;
+    if (effects.buff_sepulchral) effCrit += 0.25;
+    if (player.isSkillActive('sharpened_dagger') && weapon.class === 'Dagger') effCrit += 0.10;
+    if (toggles['precision_training'] && weapon.class === 'Dagger') effCrit += 0.10;
+    if (effects.buff_shroud || effects.buff_voidwalker) effCrit *= 1.5;
+    effCrit = Math.min(1.0, effCrit);
+
+    let effPierce = (weapon.class === 'Thrusting Sword' ? 0.05 : 0) + (weapon.effect?.armorPierce || 0);
+    if (player.weaponElement === 'void' || weapon.damageType === 'void') effPierce += 0.10;
+    if (toggles['nihility_form']) effPierce += 0.10;
+    if (toggles['piercing_fang'] && weapon.class === 'Thrusting Sword') effPierce += 0.10;
+    if (typeof DEX_WEAPONS_CHECK !== 'undefined' && DEX_WEAPONS_CHECK.includes(weapon.class)) {
+        if (player.isSkillActive('defense_exploitation')) effPierce += 0.05;
+        if (player.isSkillActive('tailors_instinct')) effPierce += 0.05;
+    }
+
+    const spellAmp = (catalyst.effect?.spell_amp || 0) + (armor.effect?.spell_amp || 0);
+    let mpDiscountPct = 0;
+    if (player.isSkillActive('mana_control')) mpDiscountPct += 5;
+    if (player.isSkillActive('higher_mana_control')) mpDiscountPct += 10;
+    if (player.isSkillActive('innate_manipulation')) mpDiscountPct += 15;
+    const flatMpDisc = (catalyst.effect?.mana_discount || 0) + (armor.effect?.mana_discount_flat || 0);
+
+    // 3. Defense Deltas (Compare live combat values vs. base stats)
+    const fmtDelta = (live, base, suffix = '') => {
+        const diff = live - base;
+        if (Math.abs(diff) < 0.05) return `<span class="text-white font-mono">${live}${suffix}</span>`;
+        const sign = diff > 0 ? '+' : '';
+        const col = diff > 0 ? 'text-green-400' : 'text-red-400';
+        const dTxt = Number.isInteger(diff) ? `${sign}${diff}` : `${sign}${diff.toFixed(1)}`;
+        return `<span class="${col} font-mono font-bold">${live}${suffix} <span class="text-[10px]">(${dTxt}${suffix})</span></span>`;
+    };
+
+    const baseMove = 3;
+    const liveMove = player.getMovementSpeed();
+    const isFlying = typeof _isPlayerFlying === 'function' ? _isPlayerFlying() : false;
+    const isPhasing = typeof _isPlayerPhasing === 'function' ? _isPlayerPhasing() : false;
+    const moveTags = [isFlying ? 'Flying' : null, isPhasing ? 'Phasing' : null].filter(Boolean).join(', ');
+
+    // 4. Current Battle Changes (Active Statuses, Stances & Counters)
+    const activeStatuses = Object.entries(effects).filter(([, v]) => v);
+    const activeToggles = Object.entries(toggles).filter(([, on]) => on).map(([k]) => {
+        const node = typeof SKILL_TREE !== 'undefined'
+            ? Object.values(SKILL_TREE).find(n => n.effect?.toggle === k)
+            : null;
+        return node ? node.name : capitalize(k.replace(/_/g, ' '));
+    });
+
+    const counters = [];
+    if (player.staticCharge > 0) counters.push(`⚡ Static Charge: ${player.staticCharge}/5 (+${player.staticCharge * 10}% Lightning)`);
+    if (player.curvedSwordMomentum > 0) counters.push(`🌀 Blade Momentum: ${player.curvedSwordMomentum} stacks`);
+    if (player.combatTags?.momentumStacks > 0) counters.push(`🔨 Hammer Momentum: ${player.combatTags.momentumStacks}/5`);
+    if (player.combatTags?.hewingStacks > 0) counters.push(`🪓 Hewing Shred: ${player.combatTags.hewingStacks}/5`);
+    if (player.rhythmStacks > 0) counters.push(`🎯 Rhythm of Ruin: ${player.rhythmStacks}/3`);
+    if (isInBattle && player.tilesMovedThisTurn > 0) counters.push(`👣 Tiles Moved This Turn: ${player.tilesMovedThisTurn}`);
+
+    const statusRowsHtml = activeStatuses.length === 0
+        ? `<p class="text-[11px] text-gray-500 italic">No active battle buffs or debuffs.</p>`
+        : activeStatuses.map(([k, eff]) => {
+            const isBuff = k.startsWith('buff_') || eff.type === 'buff' || ['stonehide', 'alchemical_barrier', 'bonus_speed', 'bonus_crit', 'bonus_range'].includes(k);
+            const dur = (eff.duration && eff.duration !== Infinity) ? `${eff.duration}t` : '∞';
+            const label = eff.name || capitalize(k.replace(/^(buff_|debuff_)/, '').replace(/_/g, ' '));
+            const icon = (typeof STATUS_ICONS !== 'undefined' && STATUS_ICONS[k]) || eff.icon || (isBuff ? '✨' : '💀');
+            return `<div class="flex justify-between text-[11px] ${isBuff ? 'text-green-300' : 'text-red-400'}">
+                <span>${icon} ${label}${eff.stacks ? ` (x${eff.stacks})` : ''}</span>
+                <span class="font-mono text-gray-400">${dur}</span>
+            </div>`;
+        }).join('');
+
+    return `
+        <div class="space-y-1.5">
+            <div class="bg-slate-800 p-2 rounded border border-slate-700">
+                <h3 class="font-bold text-xs text-yellow-300 uppercase tracking-wider mb-1">Attributes (Base + Bonus)</h3>
+                ${attrRows}
+            </div>
+            <div class="bg-slate-800 p-2 rounded border border-slate-700 space-y-0.5">
+                <h3 class="font-bold text-xs text-orange-300 uppercase tracking-wider mb-1">Offense &amp; Magic Breakdown</h3>
+                <div class="flex justify-between text-[11px]"><span>Weapon Dice:</span><span class="font-mono text-yellow-200">${effDice[0]}d${effDice[1]} ${player.weaponElement !== 'none' ? `[${capitalize(player.weaponElement)}]` : ''}</span></div>
+                <div class="flex justify-between text-[11px]"><span>Scaling (${scalingLabel}):</span><span class="font-mono text-cyan-300">x${scaleMult.toFixed(2)} + ${scaleFlat}</span></div>
+                <div class="flex justify-between text-[11px]"><span>Active Attack Mult:</span>${fmtDelta(Number(physMult.toFixed(2)), 1, 'x')}</div>
+                <div class="flex justify-between text-[11px]"><span>Effective Crit / Pierce:</span><span class="font-mono text-white">${(effCrit * 100).toFixed(1)}% / ${(effPierce * 100).toFixed(0)}%</span></div>
+                <div class="flex justify-between text-[11px]"><span>Spell Amp / MP Disc:</span><span class="font-mono text-purple-300">+${spellAmp} Dice / -${mpDiscountPct}%${flatMpDisc > 0 ? ` -${flatMpDisc}` : ''}</span></div>
+                ${activeOffMods.length > 0 ? `<p class="text-[10px] text-amber-200/80 pt-1 border-t border-slate-700/60 leading-tight">Active: ${activeOffMods.join(' • ')}</p>` : ''}
+            </div>
+        </div>
+        <div class="space-y-1.5 mt-1.5 md:mt-0">
+            <div class="bg-slate-800 p-2 rounded border border-slate-700 space-y-0.5">
+                <h3 class="font-bold text-xs text-cyan-300 uppercase tracking-wider mb-1">Defense &amp; Mobility (Live)</h3>
+                <div class="flex justify-between text-[11px]"><span>Flat Phys Defense:</span>${fmtDelta(physDefStats.flatDef, Math.floor(player.physicalDefense))}</div>
+                <div class="flex justify-between text-[11px]"><span>Flat Mag Defense:</span>${fmtDelta(magDefStats.flatDef, Math.floor(player.magicalDefense))}</div>
+                <div class="flex justify-between text-[11px]"><span>Gear Mitigation (P / M):</span><span class="font-mono text-cyan-200">${Math.round(physDefStats.gearPercent * 100)}% / ${Math.round(magDefStats.gearPercent * 100)}%</span></div>
+                <div class="flex justify-between text-[11px]"><span>Incoming Dmg Mult (P / M):</span><span class="font-mono ${physDefStats.damageMultiplier < 1 ? 'text-green-400' : (physDefStats.damageMultiplier > 1 ? 'text-red-400' : 'text-white')}">x${physDefStats.damageMultiplier.toFixed(2)} / x${magDefStats.damageMultiplier.toFixed(2)}</span></div>
+                <div class="flex justify-between text-[11px]"><span>Dodge / Parry / Block:</span><span class="font-mono text-teal-300">${(physDefStats.dodge * 100).toFixed(1)}% / ${(physDefStats.parry * 100).toFixed(1)}% / ${(physDefStats.block * 100).toFixed(1)}%</span></div>
+                <div class="flex justify-between text-[11px]"><span>Debuff Resistance:</span><span class="font-mono text-blue-300">${(player.resistanceChance * 100).toFixed(1)}%</span></div>
+                <div class="flex justify-between text-[11px]"><span>Move Speed:</span><span>${fmtDelta(liveMove, baseMove)}${moveTags ? ` <span class="text-[10px] text-purple-300">(${moveTags})</span>` : ''}</span></div>
+            </div>
+            <div class="bg-slate-800 p-2 rounded border ${isInBattle ? 'border-yellow-500/70' : 'border-slate-700'} space-y-1">
+                <h3 class="font-bold text-xs ${isInBattle ? 'text-yellow-300' : 'text-purple-300'} uppercase tracking-wider">${isInBattle ? '⚔️ Current Battle Changes' : 'Active Stances &amp; Statuses'}</h3>
+                ${activeToggles.length > 0 ? `<p class="text-[11px] text-purple-300"><strong>Stances ON:</strong> ${activeToggles.join(', ')}</p>` : ''}
+                ${counters.length > 0 ? `<div class="text-[11px] text-amber-300 space-y-0.5">${counters.map(c => `<p>${c}</p>`).join('')}</div>` : ''}
+                <div class="space-y-0.5 pt-0.5">${statusRowsHtml}</div>
+                <div class="pt-1 border-t border-slate-700/60">
+                    <span class="text-[10px] uppercase text-gray-400 font-bold">Food Buffs:</span>
+                    ${_buildCharSheetFoodBuffs()}
+                </div>
+            </div>
+        </div>`;
+}
+
+function renderCharacterSheet(isLevelUp = false) {
     if (!player) return;
+
+    const isInBattle = gameState.currentView === 'battle' || lastViewBeforeInventory === 'battle';
+    if (isInBattle && isLevelUp) return;
 
     if (!characterSheetOriginalStats) {
         characterSheetOriginalStats = {
@@ -381,55 +607,73 @@ function renderCharacterSheet(isLevelUp = false) {
     gameState.currentView = isLevelUp ? 'character_sheet_levelup' : 'character_sheet';
 
     const currentStatPoints = player.statPoints || 0;
-    const hasChanges = currentStatPoints !== characterSheetOriginalStats.statPoints;
+    const hasChanges = !isInBattle && currentStatPoints !== characterSheetOriginalStats.statPoints;
+    const statMode = getStatDisplayMode();
     const { racialPassiveHtml, classAbilityHtml } = _buildCharSheetAbilities();
 
-    const skillTreeBtnHtml = player.level >= 5
+    const skillTreeBtnHtml = (!isInBattle && player.level >= 5)
         ? `<button type="button" onclick="renderSkillTree()" class="btn btn-magic text-sm px-3 py-1 ${(player.skillPoints || 0) > 0 ? 'animate-pulse ring-2 ring-yellow-400' : ''}">Skills (${player.skillPoints || 0})</button>`
         : '';
+
+    const allocationBarHtml = isInBattle
+        ? `<div class="flex justify-between items-center mb-1.5 p-1.5 bg-yellow-950/40 border border-yellow-600/40 rounded-lg text-xs flex-shrink-0">
+               <span class="text-yellow-300 font-bold">⚔️ Combat Inspection Mode (${statMode === 'detailed' ? 'Detailed' : 'Simple'})</span>
+               <button type="button" onclick="setStatDisplayMode('${statMode === 'detailed' ? 'simple' : 'detailed'}')" class="btn btn-secondary text-[11px] py-0.5 px-2">Switch to ${statMode === 'detailed' ? 'Simple' : 'Detailed'}</button>
+           </div>`
+        : `<div class="flex justify-between items-center mb-1 p-1 bg-slate-900/50 rounded-lg text-xs flex-shrink-0">
+               <div>
+                   <span class="mr-1 font-semibold">Allocate:</span>
+                   ${[1, 5, 25, 100].map(amt => `<button type="button" onclick="setStatAllocationAmount(${amt})" class="btn ${statAllocationAmount === amt ? 'bg-yellow-600 border-yellow-800' : 'btn-primary'} text-xs py-0 px-2 h-6">${amt}x</button>`).join(' ')}
+               </div>
+               <div class="flex items-center gap-2">
+                   <p class="text-green-400 font-bold">Points: <span id="stat-points">${currentStatPoints}</span></p>
+               </div>
+           </div>`;
+
+    const bodyGridHtml = statMode === 'detailed'
+        ? `${!isInBattle && currentStatPoints > 0 ? `<div class="md:col-span-2 mb-1.5"><h3 class="font-bold text-xs text-yellow-300 mb-0.5">Allocate Stat Points</h3><div class="grid grid-cols-2 sm:grid-cols-3 gap-1">${_buildCharSheetMainStats(currentStatPoints, isInBattle)}</div></div>` : ''}${_buildDetailedStatsBreakdown(isInBattle)}`
+        : `<div class="space-y-1">
+               <div>
+                   <h3 class="font-bold text-sm text-yellow-300 mb-0.5">Main Stats</h3>
+                   <div class="space-y-px">${_buildCharSheetMainStats(currentStatPoints, isInBattle)}</div>
+               </div>
+               <div>
+                   <h3 class="font-bold text-sm text-yellow-300 mb-0.5 mt-1">Derived Stats</h3>
+                   <div class="space-y-0.5 bg-slate-800 p-1.5 rounded">${_buildCharSheetDerivedStats()}</div>
+               </div>
+           </div>
+           <div class="space-y-1 mt-1 md:mt-0">
+               <div>
+                   <h3 class="font-bold text-sm text-yellow-300 mb-0.5">Racial Passive</h3>
+                   <div class="text-xs bg-slate-800 p-1.5 rounded leading-tight">${racialPassiveHtml}</div>
+               </div>
+               <div>
+                   <h3 class="font-bold text-sm text-yellow-300 mb-0.5">Class Ability</h3>
+                   <div class="text-xs bg-slate-800 p-1.5 rounded leading-tight">${classAbilityHtml}</div>
+               </div>
+               <div>
+                   <h3 class="font-bold text-sm text-yellow-300 mb-0.5">Active Food Buffs</h3>
+                   <div id="food-buff-tracker" class="space-y-0.5 bg-slate-800 p-1.5 rounded leading-tight">${_buildCharSheetFoodBuffs()}</div>
+               </div>
+           </div>`;
 
     const container = document.createElement('div');
     container.className = 'w-full h-full';
     container.innerHTML = `
     <div class="w-full text-left flex flex-col h-full overflow-hidden">
-        <h2 class="font-medieval text-xl mb-1 text-center title-glow">Character Sheet</h2>
-        <div class="flex justify-between items-center mb-1 p-1 bg-slate-900/50 rounded-lg text-xs flex-shrink-0">
-            <div>
-                <span class="mr-1 font-semibold">Allocate:</span>
-                ${[1, 5, 25, 100].map(amt => `<button type="button" onclick="setStatAllocationAmount(${amt})" class="btn ${statAllocationAmount === amt ? 'bg-yellow-600 border-yellow-800' : 'btn-primary'} text-xs py-0 px-2 h-6">${amt}x</button>`).join(' ')}
-            </div>
-            <p class="text-green-400 font-bold">Points: <span id="stat-points">${currentStatPoints}</span></p>
+        <div class="flex justify-between items-center mb-1 px-1 flex-shrink-0">
+            <span class="w-16"></span>
+            <h2 class="font-medieval text-xl text-center title-glow">Character Sheet</h2>
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-800 border border-slate-600 text-cyan-300">${statMode}</span>
         </div>
+        ${allocationBarHtml}
         <div class="grid grid-cols-1 md:grid-cols-2 gap-x-2 flex-grow overflow-y-auto inventory-scrollbar pr-1">
-            <div class="space-y-1">
-                <div>
-                    <h3 class="font-bold text-sm text-yellow-300 mb-0.5">Main Stats</h3>
-                    <div class="space-y-px">${_buildCharSheetMainStats(currentStatPoints)}</div>
-                </div>
-                <div>
-                    <h3 class="font-bold text-sm text-yellow-300 mb-0.5 mt-1">Derived Stats</h3>
-                    <div class="space-y-0.5 bg-slate-800 p-1.5 rounded">${_buildCharSheetDerivedStats()}</div>
-                </div>
-            </div>
-            <div class="space-y-1 mt-1 md:mt-0">
-                <div>
-                    <h3 class="font-bold text-sm text-yellow-300 mb-0.5">Racial Passive</h3>
-                    <div class="text-xs bg-slate-800 p-1.5 rounded leading-tight">${racialPassiveHtml}</div>
-                </div>
-                <div>
-                    <h3 class="font-bold text-sm text-yellow-300 mb-0.5">Class Ability</h3>
-                    <div class="text-xs bg-slate-800 p-1.5 rounded leading-tight">${classAbilityHtml}</div>
-                </div>
-                <div>
-                    <h3 class="font-bold text-sm text-yellow-300 mb-0.5">Active Food Buffs</h3>
-                    <div id="food-buff-tracker" class="space-y-0.5 bg-slate-800 p-1.5 rounded leading-tight">${_buildCharSheetFoodBuffs()}</div>
-                </div>
-            </div>
+            ${bodyGridHtml}
         </div>
         <div class="text-center mt-2 flex justify-center gap-3 flex-shrink-0 pt-1 border-t border-slate-700">
-            <button type="button" onclick="resetStatAllocation()" class="btn btn-action text-sm px-4 py-1" ${!hasChanges ? 'disabled' : ''}>Reset</button>
+            ${!isInBattle ? `<button type="button" onclick="resetStatAllocation()" class="btn btn-action text-sm px-4 py-1" ${!hasChanges ? 'disabled' : ''}>Reset</button>` : ''}
             ${skillTreeBtnHtml}
-            <button type="button" onclick="confirmStatAllocation()" class="btn btn-primary text-sm px-4 py-1">Done</button>
+            <button type="button" onclick="confirmStatAllocation()" class="btn btn-primary text-sm px-4 py-1">${isInBattle ? 'Back to Battle' : 'Done'}</button>
         </div>
     </div>`;
 
@@ -501,12 +745,18 @@ function resetStatAllocation() {
 
 function confirmStatAllocation() {
     if (!player) return;
+    const wasInBattle = lastViewBeforeInventory === 'battle';
     characterSheetOriginalStats = null;
-    addToLog("Your attributes have been confirmed.", "text-green-400");
-    saveGame(false, true);
+    if (!wasInBattle) {
+        addToLog("Your attributes have been confirmed.", "text-green-400");
+        saveGame(false, true);
+    }
 
     if (gameState.currentView === 'character_sheet_levelup') renderTownSquare();
-    else returnFromInventory();
+    else if (wasInBattle) {
+        gameState.currentView = 'battle';
+        renderBattleGrid();
+    } else returnFromInventory();
 }
 
 // =============================================================================
@@ -748,7 +998,8 @@ function renderCharacterCreation() {
 function renderInventory() {
     const isInBattle = lastViewBeforeInventory === 'battle' || gameState.currentView === 'battle';
     const canTakeActionInBattle = isInBattle && gameState.isPlayerTurn && !isProcessingAction;
-    const scrollPos = mainView.querySelector(`#inventory-${inventoryActiveTab}-list`)?.scrollTop || 0;
+    const prevScrollEl = mainView.querySelector('.inventory-scroll-body');
+    const scrollPos = prevScrollEl ? prevScrollEl.scrollTop : 0;
 
     if (gameState.currentView !== 'inventory') {
         lastViewBeforeInventory = gameState.currentView;
@@ -768,133 +1019,265 @@ function renderInventory() {
         { key: 'lures', icon: '🎣', title: 'Lures' }
     ];
 
-    const getElementHtml = (element) => {
+    const isSpellTab = inventoryActiveTab === 'spells';
+    const isGearTab = ['weapons', 'catalysts', 'armor', 'shields'].includes(inventoryActiveTab);
+    const sortKey = isSpellTab ? 'inv_spells' : (isGearTab ? 'inv_gear' : 'inv_items');
+    const defaultSort = isSpellTab ? 'element' : (isGearTab ? 'equipped' : 'name_asc');
+    const activeSort = getSortMode(sortKey, defaultSort);
+
+    const sortOptions = isSpellTab
+        ? [
+            { value: 'element', label: 'Element' },
+            { value: 'name_asc', label: 'Name (A–Z)' },
+            { value: 'cost_asc', label: 'MP Cost ↑' },
+            { value: 'cost_desc', label: 'MP Cost ↓' },
+            { value: 'tier_desc', label: 'Tier ↓' },
+            { value: 'power_desc', label: 'Power ↓' }
+          ]
+        : (isGearTab
+            ? [
+                { value: 'equipped', label: 'Equipped & Rarity' },
+                { value: 'rarity_desc', label: 'Rarity ↓' },
+                { value: 'rarity_asc', label: 'Rarity ↑' },
+                { value: 'power_desc', label: 'Power ↓' },
+                { value: 'price_desc', label: 'Value ↓' },
+                { value: 'name_asc', label: 'Name (A–Z)' }
+              ]
+            : [
+                { value: 'name_asc', label: 'Name (A–Z)' },
+                { value: 'name_desc', label: 'Name (Z–A)' },
+                { value: 'qty_desc', label: 'Quantity ↓' },
+                { value: 'rarity_desc', label: 'Rarity ↓' },
+                { value: 'price_desc', label: 'Value ↓' },
+                { value: 'power_desc', label: 'Potency ↓' }
+              ]);
+
+    const sortControlHtml = buildSortControl(sortKey, sortOptions, activeSort, `setSortMode('${sortKey}', this.value, 'renderInventory')`);
+
+    const getElementBadge = (element) => {
         if (!element || element === 'none') return '';
         const colors = {
-            fire: 'text-red-400', water: 'text-blue-400', earth: 'text-stone-400',
-            wind: 'text-teal-400', lightning: 'text-yellow-400', nature: 'text-green-400',
-            light: 'text-yellow-100', void: 'text-purple-400'
+            fire: 'text-red-300 bg-red-950/70 border-red-700/60',
+            water: 'text-sky-300 bg-sky-950/70 border-sky-700/60',
+            earth: 'text-amber-300 bg-amber-950/70 border-amber-700/60',
+            wind: 'text-teal-300 bg-teal-950/70 border-teal-700/60',
+            lightning: 'text-yellow-300 bg-yellow-950/70 border-yellow-700/60',
+            nature: 'text-green-300 bg-green-950/70 border-green-700/60',
+            light: 'text-yellow-100 bg-yellow-900/50 border-yellow-500/60',
+            void: 'text-purple-300 bg-purple-950/70 border-purple-700/60'
         };
-        return ` <span class="font-bold ${colors[element] || 'text-cyan-300'} text-xs uppercase">[${capitalize(element)}]</span>`;
+        return `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${colors[element] || 'text-cyan-300 bg-cyan-950/70 border-cyan-700/60'} flex-shrink-0">${capitalize(element)}</span>`;
     };
 
-    const renderList = (category, title) => {
-        const consumableOrder = ['healing', 'mana_restore', 'buff', 'cleanse', 'cleanse_specific', 'buff_apply', 'debuff_apply', 'debuff_special', 'trap', 'experimental'];
-        const typeMapConsumables = {
-            healing: 'Healing Potions', mana_restore: 'Mana Potions', buff: 'Buff Items',
-            cleanse: 'Cleansing Items', cleanse_specific: 'Antidotes/Needles',
-            buff_apply: 'Greases/Enhancements', debuff_apply: 'Throwables (Debuff)',
-            debuff_special: 'Throwables (Special)', trap: 'Traps', experimental: 'Mysterious Concoctions'
-        };
-        const materialOrder = ['food_ingredient', 'alchemy', 'enchant', 'special', 'junk'];
-        const typeMapMaterials = {
-            food_ingredient: 'Cooking Ingredients', alchemy: 'Alchemy Reagents',
-            enchant: 'Essences (Crafting)', special: 'Special Items', junk: 'Junk & Trophies'
-        };
+    const renderSectionBlock = (title, icon, accentClass, cardsHtml, count) => `
+        <div class="mb-3 last:mb-0">
+            <div class="flex items-center justify-between border-b ${accentClass} pb-1 mb-2">
+                <h4 class="text-xs font-bold uppercase tracking-wider ${accentClass.split(' ')[0]}">${icon} ${title}</h4>
+                <span class="text-[10px] text-gray-400 font-mono">${count}</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cardsHtml}</div>
+        </div>`;
 
-        let list = [];
-        const itemCounts = {};
+    const renderList = (category, title) => {
+        const consumableGroups = [
+            { title: 'Restoration & Recovery', icon: '🧪', accent: 'text-emerald-300 border-emerald-500/40', types: ['healing', 'mana_restore'] },
+            { title: 'Cleansing & Remedies', icon: '💧', accent: 'text-cyan-300 border-cyan-500/40', types: ['cleanse', 'cleanse_specific'] },
+            { title: 'Buffs & Weapon Coatings', icon: '✨', accent: 'text-amber-300 border-amber-500/40', types: ['buff', 'buff_apply'] },
+            { title: 'Throwables & Traps', icon: '💣', accent: 'text-orange-300 border-orange-500/40', types: ['debuff_apply', 'debuff_special', 'trap'] },
+            { title: 'Experimental Concoctions', icon: '⚗️', accent: 'text-fuchsia-300 border-fuchsia-500/40', types: ['experimental'] }
+        ];
+        const gardenGroups = [
+            { title: 'Garden Seeds', icon: '🌱', accent: 'text-green-300 border-green-500/40', types: ['seed'] },
+            { title: 'Tree Saplings', icon: '🌳', accent: 'text-emerald-300 border-emerald-500/40', types: ['sapling'] }
+        ];
+        const materialGroups = [
+            { title: 'Elemental Essences', icon: '💎', accent: 'text-purple-300 border-purple-500/40', types: ['enchant'] },
+            { title: 'Cooking Ingredients', icon: '🥕', accent: 'text-amber-300 border-amber-500/40', types: ['food_ingredient'] },
+            { title: 'Alchemy & Forging Reagents', icon: '⚗️', accent: 'text-cyan-300 border-cyan-500/40', types: ['alchemy'] },
+            { title: 'Special & Boss Relics', icon: '🌟', accent: 'text-yellow-300 border-yellow-500/40', types: ['special'] },
+            { title: 'Trophies & Junk', icon: '🦴', accent: 'text-gray-300 border-slate-600', types: ['junk'] }
+        ];
+
+        let html = '';
 
         if (['items', 'gardens', 'materials'].includes(category)) {
-            const allowedTypes = category === 'items' ? consumableOrder : (category === 'gardens' ? ['seed', 'sapling'] : materialOrder);
-            list = Object.keys(player.inventory.items || {})
-                .filter(k => (player.inventory.items[k] || 0) > 0 && allowedTypes.includes(getItemDetails(k)?.type))
-                .map(key => ({ key, details: getItemDetails(key) }))
-                .sort((a, b) => {
-                    const diff = allowedTypes.indexOf(a.details.type) - allowedTypes.indexOf(b.details.type);
-                    return diff !== 0 ? diff : a.details.name.localeCompare(b.details.name);
-                });
-        } else if (category === 'lures') {
-            list = Object.keys(player.inventory.lures || {})
-                .filter(k => (player.inventory.lures[k] || 0) > 0 && getItemDetails(k))
-                .sort((a, b) => getItemDetails(a).name.localeCompare(getItemDetails(b).name));
+            const groupDefs = category === 'items' ? consumableGroups : (category === 'gardens' ? gardenGroups : materialGroups);
+            const allowedTypes = groupDefs.flatMap(g => g.types);
+            const ownedKeys = sortItemKeys(
+                Object.keys(player.inventory.items || {})
+                    .filter(k => (player.inventory.items[k] || 0) > 0 && allowedTypes.includes(getItemDetails(k)?.type)),
+                activeSort,
+                { counts: player.inventory.items }
+            );
+
+            if (ownedKeys.length === 0) return `<p class="text-gray-400 text-center mt-8">No ${title.toLowerCase()} found.</p>`;
+
+            html = groupDefs.map(grp => {
+                const keys = ownedKeys.filter(k => grp.types.includes(getItemDetails(k).type));
+                if (keys.length === 0) return '';
+                const cards = keys.map(key => {
+                    const details = getItemDetails(key);
+                    const count = player.inventory.items[key] || 0;
+                    const meta = getItemCardMeta(key);
+                    let btnHtml = '';
+
+                    if (category === 'items') {
+                        if (isInBattle) {
+                            btnHtml = `<button type="button" class="btn btn-item text-[11px] py-1 px-2.5 flex-shrink-0" disabled title="Use via 'Item' action">Battle</button>`;
+                        } else if (['enchant', 'debuff_apply', 'debuff_special', 'trap'].includes(details.type)) {
+                            btnHtml = `<span class="text-[10px] text-gray-500 font-semibold px-1.5 flex-shrink-0">Battle Only</span>`;
+                        } else {
+                            btnHtml = `<button type="button" onclick="event.stopPropagation(); useItem('${key}')" class="btn btn-item text-[11px] py-1 px-2.5 flex-shrink-0">Use</button>`;
+                        }
+                    }
+
+                    return `<div class="p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 transition-all"
+                                 onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-sm leading-none">${meta.icon}</span>
+                                <span class="font-bold text-xs text-white truncate">${details.name}</span>
+                                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-300 flex-shrink-0">x${count}</span>
+                            </div>
+                            <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
+                        </div>
+                        ${btnHtml}
+                    </div>`;
+                }).join('');
+
+                return renderSectionBlock(grp.title, grp.icon, grp.accent, cards, keys.length);
+            }).join('');
+
+            return `<div id="inventory-${category}-list" class="inventory-scroll-body h-full overflow-y-auto inventory-scrollbar pr-1">${html}</div>`;
+        }
+
+        // Lures & Equipment Categories
+        const itemCounts = {};
+        let keys = [];
+
+        if (category === 'lures') {
+            keys = sortItemKeys(
+                Object.keys(player.inventory.lures || {}).filter(k => (player.inventory.lures[k] || 0) > 0 && getItemDetails(k)),
+                activeSort,
+                { counts: player.inventory.lures, equippedKey: player.equippedLure }
+            );
         } else {
             if (!Array.isArray(player.inventory[category])) player.inventory[category] = [];
             player.inventory[category] = player.inventory[category].filter(k => getItemDetails(k));
             player.inventory[category].forEach(k => { itemCounts[k] = (itemCounts[k] || 0) + 1; });
-
-            const wepOrder = ['Hand-to-Hand', 'Dagger', 'Thrusting Sword', 'Curved Sword', 'Longsword', 'Axe', 'Hammer', 'Lance', 'Reaper', 'Bow'];
-            list = Object.keys(itemCounts).sort((a, b) => {
-                const dA = getItemDetails(a), dB = getItemDetails(b);
-                if (category === 'weapons') {
-                    const iA = wepOrder.indexOf(dA.class || ''), iB = wepOrder.indexOf(dB.class || '');
-                    if (iA !== iB) return (iA === -1 ? 99 : iA) - (iB === -1 ? 99 : iB);
-                }
-                return dA.name.localeCompare(dB.name);
-            });
+            const equippedGearKey =
+                category === 'weapons' ? findKeyByInstance(WEAPONS, player.equippedWeapon) :
+                category === 'catalysts' ? findKeyByInstance(CATALYSTS, player.equippedCatalyst) :
+                category === 'armor' ? findKeyByInstance(ARMOR, player.equippedArmor) :
+                findKeyByInstance(SHIELDS, player.equippedShield);
+            keys = sortItemKeys(Object.keys(itemCounts), activeSort, { counts: itemCounts, equippedKey: equippedGearKey });
         }
 
-        if (list.length === 0) return `<p class="text-gray-400 text-center mt-4">No ${title.toLowerCase()} found.</p>`;
+        if (keys.length === 0) return `<p class="text-gray-400 text-center mt-8">No ${title.toLowerCase()} found.</p>`;
 
-        let html = `<div id="inventory-${category}-list" class="h-full overflow-y-auto inventory-scrollbar pr-2 space-y-2">`;
+        const renderGearCard = (key) => {
+            const details = getItemDetails(key);
+            const count = category === 'lures' ? (player.inventory.lures[key] || 0) : (itemCounts[key] || 0);
+            const countBadge = category === 'lures'
+                ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 flex-shrink-0">${count} uses</span>`
+                : (count > 1 ? `<span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-gray-300 flex-shrink-0">x${count}</span>` : '');
 
-        if (['items', 'gardens', 'materials'].includes(category)) {
-            const typeMap = category === 'items' ? typeMapConsumables : (category === 'materials' ? typeMapMaterials : { seed: 'Seeds', sapling: 'Saplings' });
-            let lastSub = '';
-            list.forEach(({ key, details }) => {
-                if (details.type !== lastSub) {
-                    lastSub = details.type;
-                    html += `<h4 class="font-semibold text-yellow-300 text-xs uppercase tracking-wider pt-2">${typeMap[lastSub] || capitalize(lastSub)}</h4>`;
-                }
-                const count = player.inventory.items[key] || 0;
-                const countStr = count > 1 ? `(x${count})` : '';
-                let btnHtml = '';
-                if (category === 'items') {
-                    if (isInBattle) {
-                        btnHtml = `<button type="button" class="btn btn-item text-sm py-1 px-3" disabled title="Use via 'Item' action">Use</button>`;
-                    } else if (['enchant', 'debuff_apply', 'debuff_special', 'trap'].includes(details.type)) {
-                        btnHtml = `<button type="button" class="btn btn-item text-sm py-1 px-3" disabled>Use (Battle)</button>`;
-                    } else {
-                        btnHtml = `<button type="button" onclick="useItem('${key}')" class="btn btn-item text-sm py-1 px-3">Use</button>`;
-                    }
-                }
-                html += `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
-                    <span>${details.name}${getElementHtml(details.element)} ${countStr}</span>${btnHtml}
-                </div>`;
-            });
-        } else {
-            list.forEach(key => {
-                const details = getItemDetails(key);
-                const count = category === 'lures' ? (player.inventory.lures[key] || 0) : (itemCounts[key] || 0);
-                const countStr = category === 'lures' ? `(x${count} uses)` : (count > 1 ? `(x${count})` : '');
+            const isEquipped =
+                (category === 'weapons' && details.name === player.equippedWeapon?.name) ||
+                (category === 'catalysts' && details.name === player.equippedCatalyst?.name) ||
+                (category === 'armor' && details.name === player.equippedArmor?.name) ||
+                (category === 'shields' && details.name === player.equippedShield?.name) ||
+                (category === 'lures' && key === player.equippedLure);
 
-                const isEquipped =
-                    (category === 'weapons' && details.name === player.equippedWeapon?.name) ||
-                    (category === 'catalysts' && details.name === player.equippedCatalyst?.name) ||
-                    (category === 'armor' && details.name === player.equippedArmor?.name) ||
-                    (category === 'shields' && details.name === player.equippedShield?.name) ||
-                    (category === 'lures' && key === player.equippedLure);
+            let activeEl = player.enchantments?.[key] || details.element || 'none';
+            if (isEquipped) {
+                if (category === 'weapons' && player.weaponElement !== 'none') activeEl = player.weaponElement;
+                else if (category === 'armor' && player.armorElement !== 'none') activeEl = player.armorElement;
+                else if (category === 'shields' && player.shieldElement !== 'none') activeEl = player.shieldElement;
+            }
 
-                let activeEl = player.enchantments?.[key] || details.element || 'none';
-                if (isEquipped) {
-                    if (category === 'weapons' && player.weaponElement !== 'none') activeEl = player.weaponElement;
-                    else if (category === 'armor' && player.armorElement !== 'none') activeEl = player.armorElement;
-                    else if (category === 'shields' && player.shieldElement !== 'none') activeEl = player.shieldElement;
-                }
+            const meta = getItemCardMeta(key, activeEl);
+            const canInteract = !isInBattle || canTakeActionInBattle;
+            let btnHtml = '';
 
-                const canInteract = !isInBattle || canTakeActionInBattle;
-                let btnHtml = '';
-
-                if (isEquipped) {
-                    const slotType = category === 'armor' ? 'armor' : (category === 'lures' ? 'lure' : category.slice(0, -1));
-                    const isDefault = ['fists', 'no_catalyst', 'travelers_garb', 'no_shield', 'no_lure'].includes(key);
-                    if (!isDefault && !(isInBattle && slotType === 'lure')) {
-                        btnHtml = `<button type="button" onclick="unequipItem('${slotType}', true, ${isInBattle})" class="btn btn-action text-sm py-1 px-3" ${!canInteract ? 'disabled' : ''}>Unequip</button>`;
-                    }
+            if (isEquipped) {
+                const slotType = category === 'armor' ? 'armor' : (category === 'lures' ? 'lure' : category.slice(0, -1));
+                const isDefault = ['fists', 'no_catalyst', 'travelers_garb', 'no_shield', 'no_lure'].includes(key);
+                if (!isDefault && !(isInBattle && slotType === 'lure')) {
+                    btnHtml = `<button type="button" onclick="event.stopPropagation(); unequipItem('${slotType}', true, ${isInBattle})" class="btn btn-action text-[11px] py-1 px-2.5 flex-shrink-0" ${!canInteract ? 'disabled' : ''}>Unequip</button>`;
                 } else {
-                    btnHtml = (isInBattle && category === 'lures')
-                        ? `<button type="button" class="btn btn-primary text-sm py-1 px-3" disabled title="Cannot equip lures in battle">Equip</button>`
-                        : `<button type="button" onclick="equipItem('${key}', ${isInBattle})" class="btn btn-primary text-sm py-1 px-3" ${!canInteract ? 'disabled' : ''}>Equip</button>`;
+                    btnHtml = `<span class="text-[10px] font-bold text-emerald-400 px-1.5 flex-shrink-0">ACTIVE</span>`;
                 }
+            } else {
+                btnHtml = (isInBattle && category === 'lures')
+                    ? `<button type="button" class="btn btn-primary text-[11px] py-1 px-2.5 flex-shrink-0" disabled title="Cannot equip lures in battle">Equip</button>`
+                    : `<button type="button" onclick="event.stopPropagation(); equipItem('${key}', ${isInBattle})" class="btn btn-primary text-[11px] py-1 px-2.5 flex-shrink-0" ${!canInteract ? 'disabled' : ''}>Equip</button>`;
+            }
 
-                html += `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
-                    <span>${details.name}${getElementHtml(activeEl)} ${countStr} ${isEquipped ? "<span class='text-green-400 font-bold ml-2'>[E]</span>" : ''}</span>${btnHtml}
-                </div>`;
+            return `<div class="p-2.5 rounded-lg ${isEquipped ? 'bg-slate-800 ring-1 ring-emerald-500/60 border-emerald-500/70' : 'bg-slate-800/90 hover:bg-slate-700/80 border-slate-700/80'} border border-l-4 ${meta.border} flex items-center justify-between gap-2 transition-all"
+                         onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-sm leading-none">${meta.icon}</span>
+                        <span class="font-bold text-xs text-white truncate">${details.name}</span>
+                        ${isEquipped ? '<span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-950 border border-emerald-500 text-emerald-300">EQUIPPED</span>' : ''}
+                        ${getElementBadge(activeEl)}
+                        ${countBadge}
+                    </div>
+                    <p class="text-[11px] text-gray-400 mt-0.5 truncate">${meta.subtitle}</p>
+                </div>
+                ${btnHtml}
+            </div>`;
+        };
+
+        if (category === 'weapons') {
+            const wepOrder = ['Hand-to-Hand', 'Longsword', 'Axe', 'Hammer', 'Lance', 'Dagger', 'Thrusting Sword', 'Curved Sword', 'Reaper', 'Bow', 'Unarmed'];
+            const byClass = {};
+            keys.forEach(k => {
+                const cls = getItemDetails(k).class || 'Other';
+                if (!byClass[cls]) byClass[cls] = [];
+                byClass[cls].push(k);
             });
+            html = wepOrder.filter(c => byClass[c]?.length > 0).map(cls =>
+                renderSectionBlock(cls, '⚔️', 'text-amber-300 border-amber-500/40', byClass[cls].map(renderGearCard).join(''), byClass[cls].length)
+            ).join('');
+        } else if (category === 'armor') {
+            const armorGroups = [
+                { title: 'Light Armor', icon: '🧥', accent: 'text-teal-300 border-teal-500/40', keys: [] },
+                { title: 'Heavy Armor', icon: '🛡️', accent: 'text-amber-300 border-amber-500/40', keys: [] },
+                { title: 'Magic Robes', icon: '👘', accent: 'text-purple-300 border-purple-500/40', keys: [] }
+            ];
+            keys.forEach(k => {
+                const aType = typeof ARMOR_TYPES !== 'undefined' ? ARMOR_TYPES[k] : (ARMOR[k]?.metallic ? 'Heavy' : 'Light');
+                if (aType === 'Heavy') armorGroups[1].keys.push(k);
+                else if (aType === 'Magic') armorGroups[2].keys.push(k);
+                else armorGroups[0].keys.push(k);
+            });
+            html = armorGroups.filter(g => g.keys.length > 0).map(g =>
+                renderSectionBlock(g.title, g.icon, g.accent, g.keys.map(renderGearCard).join(''), g.keys.length)
+            ).join('');
+        } else if (category === 'shields') {
+            const shieldGroups = [
+                { title: 'Blocking Shields', icon: '🛡️', accent: 'text-sky-300 border-sky-500/40', keys: [] },
+                { title: 'Parrying Bucklers', icon: '⚔️', accent: 'text-yellow-300 border-yellow-500/40', keys: [] },
+                { title: 'Utility & Arcane Shields', icon: '✨', accent: 'text-purple-300 border-purple-500/40', keys: [] }
+            ];
+            keys.forEach(k => {
+                const s = SHIELDS[k];
+                if (s?.effect?.type === 'parry') shieldGroups[1].keys.push(k);
+                else if ((s?.blockChance || 0) > 0) shieldGroups[0].keys.push(k);
+                else shieldGroups[2].keys.push(k);
+            });
+            html = shieldGroups.filter(g => g.keys.length > 0).map(g =>
+                renderSectionBlock(g.title, g.icon, g.accent, g.keys.map(renderGearCard).join(''), g.keys.length)
+            ).join('');
+        } else {
+            const icon = category === 'catalysts' ? '🔮' : '🎣';
+            const accent = category === 'catalysts' ? 'text-purple-300 border-purple-500/40' : 'text-cyan-300 border-cyan-500/40';
+            html = renderSectionBlock(title, icon, accent, keys.map(renderGearCard).join(''), keys.length);
         }
 
-        html += `</div>`;
-        return html;
+        return `<div id="inventory-${category}-list" class="inventory-scroll-body h-full overflow-y-auto inventory-scrollbar pr-1">${html}</div>`;
     };
 
     const renderSpellbook = () => {
@@ -903,49 +1286,110 @@ function renderInventory() {
             addToLog("The Tome of the Lightning Stake hums... Its ancient knowledge flows into your mind!", "text-yellow-300 font-bold italic");
         }
 
-        const known = Object.keys(player.spells || {}).filter(k => SPELLS[k]);
-        if (known.length === 0) return `<p class="text-gray-400 text-center mt-4">You have not learned any spells.</p>`;
+        const known = sortSpellKeys(
+            Object.keys(player.spells || {}).filter(k => SPELLS[k]),
+            activeSort,
+            player
+        );
+        if (known.length === 0) return `<p class="text-gray-400 text-center mt-8">You have not learned any spells yet.</p>`;
 
-        const elOrder = ['fire', 'water', 'earth', 'wind', 'lightning', 'nature', 'light', 'void', 'healing', 'none'];
-        known.sort((a, b) => {
-            const iA = elOrder.indexOf(SPELLS[a].element || 'none');
-            const iB = elOrder.indexOf(SPELLS[b].element || 'none');
-            if (iA !== iB) return (iA === -1 ? 99 : iA) - (iB === -1 ? 99 : iB);
-            return SPELLS[a].tiers[0].name.localeCompare(SPELLS[b].tiers[0].name);
+        const groups = [
+            { title: 'Single-Target Spells', icon: '🎯', accent: 'text-purple-300 border-purple-500/40', keys: [] },
+            { title: 'Area-of-Effect Spells', icon: '💥', accent: 'text-fuchsia-300 border-fuchsia-500/40', keys: [] },
+            { title: 'Support & Healing', icon: '✨', accent: 'text-emerald-300 border-emerald-500/40', keys: [] }
+        ];
+
+        known.forEach(k => {
+            const t = SPELLS[k];
+            if (t.element === 'healing' || t.type === 'support') groups[2].keys.push(k);
+            else if (t.type === 'aoe') groups[1].keys.push(k);
+            else groups[0].keys.push(k);
         });
 
-        const colors = { fire: 'text-red-300', water: 'text-blue-300', earth: 'text-stone-300', wind: 'text-teal-300', lightning: 'text-yellow-300', nature: 'text-green-300', light: 'text-yellow-100', void: 'text-purple-400' };
-        return `<div id="inventory-spells-list" class="space-y-2 h-full overflow-y-auto inventory-scrollbar pr-2">` + known.map(key => {
-            const tree = SPELLS[key];
-            const tier = player.spells[key].tier || 1;
-            const details = tree.tiers[tier - 1] || tree.tiers[0];
-            let btn = '';
-            if (tree.element === 'healing') {
-                btn = isInBattle
-                    ? `<button type="button" class="btn btn-item text-sm py-1 px-3" disabled title="Use via 'Magic' action">Cast</button>`
-                    : `<button type="button" onclick="castHealingSpellOutsideCombat('${key}')" class="btn btn-item text-sm py-1 px-3" ${player.hp >= player.maxHp ? 'disabled' : ''}>Cast</button>`;
-            }
-            return `<div class="p-2 bg-slate-800 rounded text-sm border border-transparent hover:border-white/10" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
-                <div class="flex justify-between items-center">
-                    <span class="font-bold ${colors[tree.element] || 'text-purple-200'}">${details.name} (T${tier})</span>
-                    <div class="flex items-center gap-2"><span class="text-blue-400 text-xs">${details.cost} MP</span>${btn}</div>
-                </div>
-            </div>`;
-        }).join('') + `</div>`;
+        const html = groups.filter(g => g.keys.length > 0).map(g => {
+            const cards = g.keys.map(key => {
+                const tree = SPELLS[key];
+                const tier = player.spells[key].tier || 1;
+                const sp = tree.tiers[tier - 1] || tree.tiers[0];
+                const meta = getItemCardMeta(key);
+                const cost = typeof calculateEffectiveSpellCost === 'function' ? calculateEffectiveSpellCost(key) : sp.cost;
+                const sub = tree.type === 'support' ? 'Support Buff' : (sp.damage ? `${sp.damage[0]}d${sp.damage[1]} ${capitalize(tree.element === 'none' ? 'Arcane' : tree.element)}` : meta.subtitle);
+
+                let btn = '';
+                if (tree.element === 'healing') {
+                    btn = isInBattle
+                        ? `<button type="button" class="btn btn-item text-[11px] py-1 px-2.5 flex-shrink-0" disabled title="Use via 'Magic' action">Battle</button>`
+                        : `<button type="button" onclick="event.stopPropagation(); castHealingSpellOutsideCombat('${key}')" class="btn btn-item text-[11px] py-1 px-2.5 flex-shrink-0" ${player.hp >= player.maxHp ? 'disabled' : ''}>Cast</button>`;
+                }
+
+                return `<div class="p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 transition-all"
+                             onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-sm leading-none">${meta.icon}</span>
+                            <span class="font-bold text-xs text-white truncate">${sp.name}</span>
+                            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-900 border border-slate-600 text-purple-300 flex-shrink-0">T${tier}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-400 mt-0.5 truncate">${sub}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-shrink-0">
+                        <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-blue-950/80 border border-blue-700/60 text-blue-300">${cost} MP</span>
+                        ${btn}
+                    </div>
+                </div>`;
+            }).join('');
+            return renderSectionBlock(g.title, g.icon, g.accent, cards, g.keys.length);
+        }).join('');
+
+        return `<div id="inventory-spells-list" class="inventory-scroll-body h-full overflow-y-auto inventory-scrollbar pr-1">${html}</div>`;
     };
 
     const renderKeyItemsList = () => {
-        const keyItems = Object.keys(player.inventory.items || {}).filter(k => getItemDetails(k)?.type === 'key' && player.inventory.items[k] > 0);
-        if (keyItems.length === 0) return `<p class="text-gray-400 text-center mt-4">No key items found.</p>`;
-        return `<div id="inventory-key_items-list" class="space-y-2 h-full overflow-y-auto inventory-scrollbar pr-2">` + keyItems.map(key => {
-            const btn = key === 'bestiary_notebook' ? `<button type="button" onclick="event.stopPropagation(); renderBestiaryMenu('inventory')" class="btn btn-primary text-sm py-1 px-3">Open</button>` : '';
-            return `<div class="flex justify-between items-center p-2 bg-slate-800 rounded text-sm" onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)"><span>${getItemDetails(key).name}</span>${btn}</div>`;
-        }).join('') + `</div>`;
+        const keyItems = sortItemKeys(
+            Object.keys(player.inventory.items || {}).filter(k => getItemDetails(k)?.type === 'key' && player.inventory.items[k] > 0),
+            activeSort,
+            { counts: player.inventory.items }
+        );
+        if (keyItems.length === 0) return `<p class="text-gray-400 text-center mt-8">No key items found.</p>`;
+
+        const keepsakes = keyItems.filter(k => getItemDetails(k)?.isBestiaryRelic);
+        const blueprints = keyItems.filter(k => !getItemDetails(k)?.isBestiaryRelic && k.includes('blueprint'));
+        const relics = keyItems.filter(k => !getItemDetails(k)?.isBestiaryRelic && !k.includes('blueprint'));
+
+        const buildKeyCard = (key) => {
+            const d = getItemDetails(key);
+            const meta = getItemCardMeta(key);
+            const btn = key === 'bestiary_notebook'
+                ? `<button type="button" onclick="event.stopPropagation(); renderBestiaryMenu('inventory')" class="btn btn-primary text-[11px] py-1 px-2.5 flex-shrink-0">Open</button>`
+                : (d.isBestiaryRelic
+                    ? `<button type="button" onclick="event.stopPropagation(); renderBestiaryEntry('${d.speciesKey}', 'inventory')" class="btn btn-secondary text-[10px] py-0.5 px-2 flex-shrink-0">Dossier</button>`
+                    : '');
+            const iconChar = d.isBestiaryRelic ? (d.icon || '🏆') : (key.includes('blueprint') ? '📐' : '🔑');
+            return `<div class="p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/80 border border-slate-700/80 border-l-4 ${meta.border} flex items-center justify-between gap-2 transition-all"
+                         onmouseover="showTooltip('${key}', event)" onmouseout="hideTooltip()" onclick="showTooltip('${key}', event)">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-sm leading-none">${iconChar}</span>
+                        <span class="font-bold text-xs text-white truncate">${d.name}</span>
+                    </div>
+                    <p class="text-[11px] ${d.isBestiaryRelic ? 'text-amber-300/90' : 'text-gray-400'} mt-0.5 truncate">${d.isBestiaryRelic ? meta.subtitle : `${d.rarity || 'Key'} Item`}</p>
+                </div>
+                ${btn}
+            </div>`;
+        };
+
+        const totalBestiarySpecies = typeof getBestiarySpeciesList === 'function' ? getBestiarySpeciesList().length : 34;
+        let html = '';
+        if (relics.length > 0) html += renderSectionBlock('Keys, Books & Tomes', '🔑', 'text-yellow-300 border-yellow-500/40', relics.map(buildKeyCard).join(''), relics.length);
+        if (keepsakes.length > 0) html += renderSectionBlock(`Bestiary Mastery Keepsakes (${keepsakes.length} / ${totalBestiarySpecies})`, '🏆', 'text-amber-300 border-amber-400/50', keepsakes.map(buildKeyCard).join(''), keepsakes.length);
+        if (blueprints.length > 0) html += renderSectionBlock('Smithing Blueprints', '📐', 'text-orange-300 border-orange-500/40', blueprints.map(buildKeyCard).join(''), blueprints.length);
+
+        return `<div id="inventory-key_items-list" class="inventory-scroll-body h-full overflow-y-auto inventory-scrollbar pr-1">${html}</div>`;
     };
 
-    const tabHtml = '<div class="grid grid-cols-5 gap-1 mb-2">' + tabs.map(tab => {
+    const tabHtml = '<div class="grid grid-cols-5 gap-1 mb-2 flex-shrink-0">' + tabs.map(tab => {
         const cls = inventoryActiveTab === tab.key ? 'bg-yellow-600 border-yellow-800' : 'bg-slate-700 hover:bg-slate-600 border-slate-900';
-        return `<button type="button" onclick="setInventoryTab('${tab.key}')" class="btn ${cls} text-xs py-1 px-2 flex items-center justify-center gap-1 w-full">${tab.icon} ${tab.title}</button>`;
+        return `<button type="button" onclick="setInventoryTab('${tab.key}')" class="btn ${cls} text-[11px] py-1 px-1.5 flex items-center justify-center gap-1 w-full">${tab.icon} <span class="truncate">${tab.title}</span></button>`;
     }).join('') + '</div>';
 
     const contentMap = {
@@ -962,19 +1406,27 @@ function renderInventory() {
     };
 
     const container = document.createElement('div');
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
     container.innerHTML = `
-        <div class="w-full text-left h-full flex flex-col">
-            <h2 class="font-medieval text-3xl mb-2 text-center title-glow">Inventory</h2>
-            ${isInBattle ? '<p class="text-center text-yellow-400 text-sm mb-2">Equipping gear consumes your turn! Use items via the Item action.</p>' : ''}
-            ${tabHtml}
-            <div class="flex-grow overflow-hidden h-72">${(contentMap[inventoryActiveTab] || contentMap.consumables)()}</div>
-            <div class="text-center mt-3">
-                <button type="button" onclick="${isInBattle ? 'returnToBattleFromInventory()' : 'returnFromInventory()'}" class="btn btn-primary">Back</button>
+        <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div class="min-w-0">
+                <h2 class="font-medieval text-2xl text-yellow-200 title-glow leading-none">Inventory</h2>
+                ${isInBattle ? '<p class="text-[11px] text-amber-300 mt-0.5 truncate">Equipping gear consumes your turn • Use items via the Item button</p>' : '<p class="text-[11px] text-gray-400 mt-0.5 truncate">Hover any card for full lore &amp; secondary effects</p>'}
             </div>
+            <div class="flex items-center gap-1.5 flex-shrink-0">
+                ${sortControlHtml}
+                <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-amber-950/70 border border-amber-600/60 text-amber-300">${player.gold} G</span>
+            </div>
+        </div>
+        ${tabHtml}
+        <div class="flex-1 min-h-0 overflow-hidden">${(contentMap[inventoryActiveTab] || contentMap.consumables)()}</div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="${isInBattle ? 'returnToBattleFromInventory()' : 'returnFromInventory()'}" class="btn btn-secondary text-sm px-5 py-1.5">${isInBattle ? 'Back to Battlefield' : 'Back'}</button>
         </div>`;
     render(container);
+    setPanelViewLayout();
 
-    const newActiveList = mainView.querySelector(`#inventory-${inventoryActiveTab}-list`);
+    const newActiveList = mainView.querySelector('.inventory-scroll-body');
     if (newActiveList) newActiveList.scrollTop = scrollPos;
 }
 
@@ -1023,6 +1475,8 @@ function renderSettingsMenu(originView = 'town') {
             <p class="text-[11px] text-gray-400 leading-tight">${diff.desc}</p>
         </div>`).join('');
 
+    const statMode = getStatDisplayMode();
+
     const container = document.createElement('div');
     container.className = 'w-full h-full';
     container.innerHTML = `<div class="w-full max-w-4xl text-center flex flex-col h-full p-2 overflow-hidden">
@@ -1035,12 +1489,25 @@ function renderSettingsMenu(originView = 'town') {
         </div>
         <div class="flex-grow overflow-y-auto inventory-scrollbar px-1 flex flex-col gap-3">
             <div>
+                <h3 class="text-md font-bold mb-2 text-yellow-300 text-left">Character Stats Display</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-left">
+                    <div onclick="setStatDisplayMode('simple')" class="p-3 bg-slate-800 rounded-lg border-2 ${statMode === 'simple' ? 'border-cyan-400' : 'border-transparent'} hover:border-cyan-400 cursor-pointer">
+                        <h4 class="font-bold text-base text-cyan-300 mb-0.5">Simple Stats</h4>
+                        <p class="text-[11px] text-gray-400 leading-tight">Clean overview of your core attributes, derived stats, abilities, and meal buffs.</p>
+                    </div>
+                    <div onclick="setStatDisplayMode('detailed')" class="p-3 bg-slate-800 rounded-lg border-2 ${statMode === 'detailed' ? 'border-purple-400' : 'border-transparent'} hover:border-purple-400 cursor-pointer">
+                        <h4 class="font-bold text-base text-purple-300 mb-0.5">Detailed Stats</h4>
+                        <p class="text-[11px] text-gray-400 leading-tight">Full breakdown of Base + Bonus stats, weapon scaling, pierce, mitigation, avoidance, and live battle changes.</p>
+                    </div>
+                </div>
+            </div>
+            <div>
                 <h3 class="text-md font-bold mb-2 text-yellow-300 text-left">Change Difficulty</h3>
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3">${cardsHtml}</div>
             </div>
-            <div class="p-2 bg-slate-900/50 rounded-lg border border-slate-700 text-xs text-gray-400 flex flex-col sm:flex-row justify-between items-center mt-auto">
-                <div><span class="font-bold text-yellow-300">Developer:</span> Discord: Grand Alter Arshya</div>
-                <div>Email: <a href="#" onclick="window.location.href='mai' + 'lto:' + 'fatearshya.alter' + '@' + 'gmail.com'; return false;" class="hover:text-white underline">Contact Developer</a></div>
+            <div class="p-2 bg-slate-900/50 rounded-lg border border-slate-700 text-xs text-gray-400 flex flex-col sm:flex-row justify-between items-center gap-1 sm:gap-4 mt-auto">
+                <div><span class="font-bold text-yellow-300">Developer:</span> Discord: <a href="https://discordapp.com/users/685367502641168394" target="_blank" rel="noopener noreferrer" class="text-indigo-300 hover:text-indigo-200 underline">Grand Alter Arshya</a></div>
+                <div>Gmail: <a href="mailto:fatearshya.alter@gmail.com" class="text-cyan-300 hover:text-white underline">fatearshya.alter@gmail.com</a></div>
             </div>
         </div>
         <div class="mt-2 pt-2 border-t border-slate-800 flex-shrink-0">
@@ -1054,93 +1521,324 @@ function renderSettingsMenu(originView = 'town') {
 }
 
 /**
- * Fetches fallen Hardcore heroes from Firestore (with local fallback).
+ * Displays the full 5-Tier Bestiary Journal with filters, sorting, RP bars,
+ * elemental variant badges, and clickable 5-chapter Monster Dossiers.
  */
-async function renderGraveyard() {
-    let entries = [];
-    if (typeof db !== 'undefined' && db) {
-        try {
-            const snap = await db.collection(`artifacts/${appId}/public/data/graveyard`).limit(50).get();
-            snap.forEach(doc => entries.push(doc.data()));
-        } catch (err) {
-            console.warn("Graveyard cloud fetch failed, using local fallback:", err);
-        }
-    }
-    if (entries.length === 0) {
-        try { entries = JSON.parse(localStorage.getItem('rpgGraveyard') || '[]'); } catch (e) { entries = []; }
-    }
+let bestiaryActiveTab = 'all';
+let bestiaryLastOrigin = 'inventory';
 
-    const listHtml = entries.length === 0
-        ? `<p class="text-gray-400 text-center">No heroes have fallen... yet.</p>`
-        : entries.map(entry => `
-            <div class="p-3 bg-slate-800 rounded-lg">
-                <p class="font-bold text-yellow-300">${escapeHtmlText(entry.name)} - Level ${Number(entry.level) || 1}</p>
-                <p class="text-sm text-gray-400">${escapeHtmlText(entry.cause)}</p>
-                <p class="text-xs text-gray-500 mt-1">${escapeHtmlText(entry.date)}</p>
-            </div>`).join('');
+window.setBestiaryTab = function(tab) {
+    bestiaryActiveTab = tab;
+    renderBestiaryMenu(bestiaryLastOrigin);
+};
 
-    $('#start-screen').classList.add('hidden');
-    const screen = $('#changelog-screen');
-    screen.innerHTML = `<div class="w-full text-center">
-        <h2 class="font-medieval text-3xl mb-4 text-center title-glow">Graveyard</h2>
-        <div class="h-80 overflow-y-auto inventory-scrollbar pr-2 space-y-3 text-left">${listHtml}</div>
-        <div class="text-center mt-4"><button type="button" onclick="showStartScreen()" class="btn btn-primary">Back</button></div>
-    </div>`;
-    screen.classList.remove('hidden');
-}
-
-function renderChangelog() {
-    $('#start-screen').classList.add('hidden');
-    const screen = $('#changelog-screen');
-    screen.classList.remove('hidden');
-
-    const bodyHtml = CHANGELOG_DATA.map(v => `
-        <div>
-            <h3 class="font-bold text-lg text-yellow-300">${v.version} <span class="text-sm text-gray-400 font-normal">- ${v.date}</span></h3>
-            <ul class="list-disc list-inside mt-2 space-y-1 text-gray-300">
-                ${v.changes.map(c => `<li>${c}</li>`).join('')}
-            </ul>
-        </div>`).join('');
-
-    screen.innerHTML = `<h2 class="font-medieval text-4xl mb-4 text-center text-yellow-400 title-glow">Changelog</h2>
-        <div class="bg-slate-800 rounded-lg p-6 h-96 overflow-y-auto inventory-scrollbar space-y-6">${bodyHtml}</div>
-        <div class="text-center mt-6"><button type="button" onclick="showStartScreen()" class="btn btn-primary">Back</button></div>`;
-}
-
-/**
- * Displays all monsters catalogued in `player.slainMonsters`.
- */
 function renderBestiaryMenu(origin = 'inventory') {
     hideTooltip();
     gameState.currentView = 'bestiary';
+    bestiaryLastOrigin = origin;
     const backAction = origin === 'betty' ? "startBettyDialogue()" : "renderInventory()";
-    const slain = player.slainMonsters || {};
-    const discovered = Object.keys(slain).filter(k => slain[k] > 0 && MONSTER_SPECIES[k]);
 
-    const listHtml = discovered.length === 0
-        ? `<p class="text-gray-500">You haven't discovered any creatures yet.</p>`
-        : discovered.map(key => {
-            const m = MONSTER_SPECIES[key];
-            const legBadge = player.legacyQuestProgress?.[key] ? `<span class="text-xs text-purple-300 font-bold ml-2">★ Legendary Slain</span>` : '';
-            return `<div class="p-3 bg-slate-800 rounded-lg flex justify-between items-center text-left">
-                <div>
-                    <p class="font-bold text-yellow-300">${m.emoji || '👾'} ${m.name} ${legBadge}</p>
-                    <p class="text-xs text-gray-400">Tier ${m.tier} • ${m.class} • ${m.location || 'Wilderness'}</p>
+    const allSpecies = typeof getBestiarySpeciesList === 'function'
+        ? getBestiarySpeciesList()
+        : Object.keys(MONSTER_SPECIES || {});
+
+    const sortMode = getSortMode('bestiary_journal', 'tier_desc');
+    const sortHtml = buildSortControl('bestiary_journal', [
+        { value: 'tier_desc', label: 'Research Tier ↓' },
+        { value: 'kills_desc', label: 'Kills ↓' },
+        { value: 'game_tier', label: 'Danger Tier ↑' },
+        { value: 'name_asc', label: 'Name (A–Z)' }
+    ], sortMode, `setSortMode('bestiary_journal', this.value, 'renderBestiaryMenu', '${origin}')`);
+
+    const entries = allSpecies.map(key => {
+        const m = MONSTER_SPECIES[key];
+        const prog = typeof getBestiaryProgress === 'function'
+            ? getBestiaryProgress(key, player)
+            : { value: player.slainMonsters?.[key] || 0, rawKills: player.slainMonsters?.[key] || 0, tier: (player.slainMonsters?.[key] || 0) > 0 ? 1 : 0, progressPct: 0, isBoss: false, unitLabel: 'RP', nextThreshold: 50, maxThreshold: 1000, variants: [], isMaxed: false, isClaimed: false, isPendingClaim: false };
+        return { key, m, prog };
+    });
+
+    const discoveredCount = entries.filter(e => e.prog.tier > 0).length;
+    const masteredCount = entries.filter(e => e.prog.isClaimed).length;
+    const pendingCount = entries.filter(e => e.prog.isPendingClaim).length;
+
+    const tabs = [
+        { key: 'all', label: `All (${allSpecies.length})` },
+        { key: 'wilderness', label: 'Wilderness' },
+        { key: 'olympus', label: 'Olympus Mons' },
+        { key: 'bosses', label: 'Unique Bosses' },
+        { key: 'mastered', label: `Mastered (${masteredCount})` }
+    ];
+
+    const filtered = entries.filter(({ m, prog }) => {
+        if (bestiaryActiveTab === 'wilderness') return m.location !== 'Olympus Mons';
+        if (bestiaryActiveTab === 'olympus') return m.location === 'Olympus Mons' && !prog.isBoss;
+        if (bestiaryActiveTab === 'bosses') return prog.isBoss;
+        if (bestiaryActiveTab === 'mastered') return prog.isMaxed;
+        return true;
+    });
+
+    filtered.sort((a, b) => {
+        // Always surface discovered species above undiscovered silhouettes
+        const aDisc = a.prog.tier > 0 ? 1 : 0;
+        const bDisc = b.prog.tier > 0 ? 1 : 0;
+        if (aDisc !== bDisc) return bDisc - aDisc;
+
+        switch (sortMode) {
+            case 'kills_desc':
+                return (b.prog.rawKills - a.prog.rawKills) || a.m.name.localeCompare(b.m.name);
+            case 'game_tier':
+                return ((a.m.tier || 1) - (b.m.tier || 1)) || a.m.name.localeCompare(b.m.name);
+            case 'name_asc':
+                return a.m.name.localeCompare(b.m.name);
+            case 'tier_desc':
+            default:
+                return (Number(b.prog.isPendingClaim) - Number(a.prog.isPendingClaim)) ||
+                       (b.prog.tier - a.prog.tier) ||
+                       (b.prog.value - a.prog.value) ||
+                       a.m.name.localeCompare(b.m.name);
+        }
+    });
+
+    const elemIcons = { fire: '🔥', water: '💧', earth: '🪨', wind: '💨', lightning: '⚡', nature: '🌿', light: '✨', void: '⚫' };
+
+    const cardsHtml = filtered.map(({ key, m, prog }) => {
+        if (prog.tier === 0) {
+            return `<div class="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 border-l-4 border-l-slate-700 flex items-center justify-between gap-2 opacity-60">
+                <div class="min-w-0">
+                    <div class="font-bold text-xs text-gray-500">❓ Undiscovered Specimen</div>
+                    <p class="text-[10px] text-gray-600 mt-0.5">${m.location || 'Wilderness'} • Danger Tier ${m.tier}${prog.isBoss ? ' • Boss' : ''}</p>
                 </div>
-                <span class="text-sm font-bold text-gray-300">Slain: ${slain[key]}</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-950 text-gray-600 border border-slate-800">T0 / 5</span>
             </div>`;
-        }).join('');
+        }
+
+        const tMeta = BESTIARY_CONFIG.tierMeta[prog.tier - 1] || BESTIARY_CONFIG.tierMeta[0];
+        const statusPill = prog.isPendingClaim
+            ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950 border border-amber-400 text-amber-300 animate-pulse">🎁 Report to Betty</span>`
+            : (prog.isClaimed
+                ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-950/90 border border-amber-500/80 text-amber-300">🏆 Mastered</span>`
+                : `<span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-900 border ${tMeta.border} ${tMeta.color}">Tier ${prog.tier}/5</span>`);
+
+        const variantPills = prog.variants.length > 0
+            ? `<span class="text-[10px] ml-1">${prog.variants.map(v => elemIcons[v] || '').join('')}</span>`
+            : '';
+
+        const barColor = prog.isMaxed ? 'bg-amber-400' : (prog.tier >= 4 ? 'bg-purple-400' : (prog.tier >= 3 ? 'bg-sky-400' : 'bg-emerald-400'));
+        const progressLabel = prog.isMaxed
+            ? `${prog.value} ${prog.unitLabel} (MAX)`
+            : `${prog.value} / ${prog.nextThreshold} ${prog.unitLabel}`;
+
+        return `<button type="button" onclick="renderBestiaryEntry('${key}', '${origin}')"
+            class="w-full text-left p-2.5 rounded-lg bg-slate-800/90 hover:bg-slate-700/90 border ${prog.isPendingClaim ? 'border-amber-400' : 'border-slate-700/80'} border-l-4 ${tMeta.border} transition-all flex flex-col gap-1.5 shadow-sm">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-base leading-none">${m.emoji || '👾'}</span>
+                        <span class="font-bold text-xs text-white truncate">${m.name}</span>
+                        ${variantPills}
+                    </div>
+                    <p class="text-[10px] text-gray-400 mt-0.5 truncate">${m.class} • ${m.location || 'Wilderness'} • Slain: ${prog.rawKills}</p>
+                </div>
+                <div class="flex-shrink-0">${statusPill}</div>
+            </div>
+            <div class="w-full">
+                <div class="flex justify-between text-[10px] text-gray-400 mb-0.5">
+                    <span class="${tMeta.color} font-semibold">${tMeta.voice}</span>
+                    <span class="font-mono">${progressLabel}</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                    <div class="${barColor} h-full rounded-full" style="width: ${prog.progressPct}%"></div>
+                </div>
+            </div>
+        </button>`;
+    }).join('');
+
+    const tabsHtml = `<div class="flex flex-wrap justify-center gap-1 mb-2 flex-shrink-0">` +
+        tabs.map(t => `<button type="button" onclick="setBestiaryTab('${t.key}')" class="btn ${bestiaryActiveTab === t.key ? 'bg-yellow-600 border-yellow-800' : 'btn-secondary'} text-[11px] py-1 px-2.5">${t.label}</button>`).join('') +
+        `</div>`;
+
+    const pendingBanner = pendingCount > 0
+        ? `<div class="mb-2 px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-500/70 flex items-center justify-between gap-2 text-xs flex-shrink-0">
+               <span class="text-amber-200">🏆 <strong>${pendingCount}</strong> Tier 5 Mastery report${pendingCount > 1 ? 's' : ''} ready for Betty!</span>
+               ${origin === 'betty' ? `<button type="button" onclick="startBettyDialogue()" class="btn btn-item text-[11px] py-0.5 px-2.5">Report Now</button>` : `<span class="text-[10px] text-amber-300/80">Visit Betty in Town Square</span>`}
+           </div>`
+        : '';
 
     const container = document.createElement('div');
-    container.innerHTML = `<div class="w-full text-center">
-        <h2 class="font-medieval text-3xl mb-4 title-glow">Bestiary (${discovered.length} / ${Object.keys(MONSTER_SPECIES).length})</h2>
-        <div class="h-80 overflow-y-auto inventory-scrollbar pr-2 space-y-2">${listHtml}</div>
-        <div class="text-center mt-4"><button type="button" onclick="${backAction}" class="btn btn-primary">Back</button></div>
-    </div>`;
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div class="min-w-0">
+                <h2 class="font-medieval text-2xl text-amber-200 title-glow leading-none">Bestiary Compendium</h2>
+                <p class="text-[11px] text-gray-400 mt-0.5">Discovered: <strong class="text-white">${discoveredCount}/${allSpecies.length}</strong> • Mastered: <strong class="text-amber-300">${masteredCount}/${allSpecies.length}</strong></p>
+            </div>
+            ${sortHtml}
+        </div>
+        ${pendingBanner}
+        ${tabsHtml}
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${cardsHtml || '<p class="text-gray-400 text-center col-span-2 mt-8">No entries in this category yet.</p>'}</div>
+        </div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center flex-shrink-0">
+            <button type="button" onclick="${backAction}" class="btn btn-secondary text-sm px-5 py-1.5">Back</button>
+        </div>`;
     render(container);
+    setPanelViewLayout();
 }
 
-// --- Betty Dialogue ---
+/**
+ * Renders an individual species' 5-Tier Dossier with progressive tactical intel
+ * and all unlocked Lore Chapters.
+ */
+window.renderBestiaryEntry = function(speciesKey, origin = 'inventory') {
+    hideTooltip();
+    gameState.currentView = 'bestiary_entry';
+    const m = MONSTER_SPECIES?.[speciesKey];
+    const bData = BESTIARY_DATA?.[speciesKey];
+    if (!m || !bData) {
+        renderBestiaryMenu(origin);
+        return;
+    }
+
+    const prog = getBestiaryProgress(speciesKey, player);
+    const thresholds = getBestiaryThresholds(speciesKey);
+    const relic = getBestiaryRelicForSpecies(speciesKey);
+
+    // Find Wilderness biomes where this species spawns
+    const habitats = [];
+    if (m.location) habitats.push(m.location);
+    if (typeof BIOMES !== 'undefined') {
+        Object.values(BIOMES).forEach(b => {
+            if (b.monsters?.[speciesKey] || b.map_generation?.bosses?.includes(speciesKey)) {
+                habitats.push(b.name);
+            }
+        });
+    }
+
+    // Progressive Intel Panels
+    const tier2Intel = prog.tier >= 2
+        ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] bg-slate-900/70 p-2 rounded border border-emerald-700/40">
+               <div><span class="text-gray-400">Base HP:</span> <strong class="text-red-300 font-mono">${m.base_hp}</strong></div>
+               <div><span class="text-gray-400">Base Str:</span> <strong class="text-orange-300 font-mono">${m.base_strength}</strong></div>
+               <div><span class="text-gray-400">Base Def:</span> <strong class="text-sky-300 font-mono">${m.base_defense || 0}</strong></div>
+               <div><span class="text-gray-400">Spell Res:</span> <strong class="text-purple-300 font-mono">${Math.round((m.spell_resistance || 0) * 100)}%</strong></div>
+               <div><span class="text-gray-400">Range:</span> <strong class="text-yellow-200 font-mono">${m.range || 1}</strong></div>
+               <div><span class="text-gray-400">Move:</span> <strong class="text-teal-300 font-mono">${m.movement?.speed ?? 2} (${capitalize(m.movement?.type || 'ground')})</strong></div>
+               <div class="col-span-2"><span class="text-gray-400">Damage Type:</span> <strong class="text-white">${capitalize(m.damage_type || 'physical')}</strong></div>
+           </div>`
+        : `<p class="text-[11px] text-gray-500 italic bg-slate-900/40 p-2 rounded border border-slate-800">🔒 Reach Tier 2 (${thresholds[1]} ${prog.unitLabel}) to unlock base combat statistics.</p>`;
+
+    const immunities = m.status_immunities?.length ? m.status_immunities.map(capitalize).join(', ') : (m.fire_immunity ? 'Fire' : 'None');
+    const fixedEls = m.fixed_elements?.length ? m.fixed_elements.map(capitalize).join(', ') : 'Adaptive (All Elements)';
+    const abilityLabel = m.ability && m.ability !== 'none' ? capitalize(m.ability.replace(/_/g, ' ')) : 'None';
+
+    const tier3Intel = prog.tier >= 3
+        ? `<div class="text-[11px] bg-slate-900/70 p-2 rounded border border-sky-700/40 space-y-1">
+               <div class="flex flex-wrap gap-x-4 gap-y-0.5">
+                   <span><span class="text-gray-400">Signature Ability:</span> <strong class="text-yellow-300">${abilityLabel}</strong></span>
+                   <span><span class="text-gray-400">Elements:</span> <strong class="text-cyan-300">${fixedEls}</strong></span>
+                   <span><span class="text-gray-400">Immunities:</span> <strong class="text-red-300">${immunities}</strong></span>
+               </div>
+               ${m.rarityNames ? `<p class="text-[10px] text-gray-400">Known Ranks: <span class="text-gray-200">${Object.values(m.rarityNames).join(' → ')}</span></p>` : ''}
+           </div>`
+        : `<p class="text-[11px] text-gray-500 italic bg-slate-900/40 p-2 rounded border border-slate-800">🔒 Reach Tier 3 (${thresholds[2]} ${prog.unitLabel}) to unlock abilities, elements &amp; immunities.</p>`;
+
+    const lootEntries = Object.entries(m.loot_table || {}).sort((a, b) => b[1] - a[1]);
+    const tier4Intel = prog.tier >= 4
+        ? `<div class="bg-slate-900/70 p-2 rounded border border-purple-700/40">
+               <p class="text-[10px] font-bold uppercase text-purple-300 mb-1">Catalogued Loot Table (Base Rates)</p>
+               <div class="flex flex-wrap gap-1">${lootEntries.length > 0
+                   ? lootEntries.map(([k, rate]) => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-gray-200" onmouseover="showTooltip('${k}', event)" onmouseout="hideTooltip()">${getItemDetails(k)?.name || k} <strong class="text-amber-300">${Math.round(rate * 100)}%</strong></span>`).join('')
+                   : '<span class="text-[11px] text-gray-500">No item drops.</span>'}</div>
+           </div>`
+        : `<p class="text-[11px] text-gray-500 italic bg-slate-900/40 p-2 rounded border border-slate-800">🔒 Reach Tier 4 (${thresholds[3]} ${prog.unitLabel}) to unlock the full loot table.</p>`;
+
+    // Mastery Keepsake Banner
+    const masteryPct = prog.isBoss ? '10%' : '5%';
+    const masteryBanner = prog.isClaimed && relic
+        ? `<div class="p-2.5 rounded-lg bg-amber-950/50 border border-amber-400/70 flex items-center justify-between gap-2">
+               <div>
+                   <p class="text-xs font-bold text-amber-300">${relic.icon} Mastery Keepsake: ${relic.name}</p>
+                   <p class="text-[11px] text-amber-100/90">Active Perk: <strong>+${masteryPct} Damage, Gold &amp; Loot Drop Chance</strong> vs. ${m.name}.</p>
+               </div>
+               <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950 border border-emerald-500 text-emerald-300 flex-shrink-0">ACTIVE</span>
+           </div>`
+        : (prog.isPendingClaim && relic
+            ? `<div class="p-2.5 rounded-lg bg-amber-950/60 border border-amber-400 flex items-center justify-between gap-2">
+                   <div>
+                       <p class="text-xs font-bold text-amber-300">🎁 Tier 5 Research Complete!</p>
+                       <p class="text-[11px] text-gray-200">Speak with <strong>Betty</strong> in Town Square to receive <strong>${relic.name}</strong> (+${masteryPct} Dmg/Gold/Loot).</p>
+                   </div>
+               </div>`
+            : '');
+
+    // Elemental Variants Strip
+    const elemIcons = { fire: '🔥', water: '💧', earth: '🪨', wind: '💨', lightning: '⚡', nature: '🌿', light: '✨', void: '⚫' };
+    const variantsHtml = Object.keys(elemIcons).map(el => {
+        const found = prog.variants.includes(el);
+        return `<span class="text-[10px] px-1.5 py-0.5 rounded border ${found ? 'bg-slate-800 border-cyan-500/70 text-white' : 'bg-slate-950 border-slate-800 text-gray-600 opacity-50'}" title="${capitalize(el)} Variant">${elemIcons[el]} ${capitalize(el)}</span>`;
+    }).join('');
+
+    // 5 Lore Chapters
+    const chaptersHtml = BESTIARY_CONFIG.tierMeta.map((meta, idx) => {
+        const req = thresholds[idx];
+        const unlocked = prog.tier >= meta.tier;
+        if (!unlocked) {
+            return `<div class="p-2.5 rounded-lg bg-slate-900/50 border border-slate-800 border-l-4 border-l-slate-700 opacity-65">
+                <div class="flex justify-between items-center text-xs">
+                    <span class="font-bold text-gray-500">🔒 Tier ${meta.tier} — ${meta.voice}</span>
+                    <span class="font-mono text-[10px] text-gray-500">Requires ${req} ${prog.unitLabel}</span>
+                </div>
+            </div>`;
+        }
+        return `<div class="p-3 rounded-lg bg-slate-800/85 border border-slate-700/80 border-l-4 ${meta.border}">
+            <div class="flex justify-between items-center mb-1">
+                <span class="text-xs font-bold ${meta.color}">Tier ${meta.tier} — ${meta.voice}</span>
+                <span class="text-[10px] font-mono text-gray-400">${req} ${prog.unitLabel}</span>
+            </div>
+            <p class="text-xs text-gray-200 leading-relaxed">${bData.entries[idx]}</p>
+        </div>`;
+    }).join('');
+
+    const container = document.createElement('div');
+    container.className = 'w-full h-full flex flex-col overflow-hidden text-left';
+    container.innerHTML = `
+        <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-700/80 flex-shrink-0">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                    <span class="text-2xl leading-none">${m.emoji || '👾'}</span>
+                    <h2 class="font-medieval text-2xl text-amber-200 title-glow leading-none truncate">${m.name}</h2>
+                </div>
+                <p class="text-[11px] text-gray-400 mt-1 truncate">${m.class} • Danger Tier ${m.tier} • Habitat: ${habitats.join(', ') || 'Unknown'}</p>
+            </div>
+            <div class="text-right flex-shrink-0">
+                <div class="text-xs font-bold text-purple-300">Tier ${prog.tier} / 5</div>
+                <div class="text-[11px] font-mono text-gray-300">${prog.value}${prog.isMaxed ? '' : `/${prog.nextThreshold}`} ${prog.unitLabel} • ${prog.rawKills} Slain</div>
+            </div>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto inventory-scrollbar pr-1 space-y-2">
+            ${masteryBanner}
+            <div class="flex flex-wrap items-center gap-1 bg-slate-900/50 p-1.5 rounded border border-slate-800">
+                <span class="text-[10px] uppercase font-bold text-gray-400 mr-1">Variants (+10 RP each):</span>
+                ${variantsHtml}
+            </div>
+            ${tier2Intel}
+            ${tier3Intel}
+            ${tier4Intel}
+            <div class="pt-1 space-y-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-yellow-300 border-b border-yellow-500/30 pb-1">📖 Field Chronicles</h3>
+                ${chaptersHtml}
+            </div>
+        </div>
+        <div class="pt-2 mt-2 border-t border-slate-700/80 flex justify-center gap-3 flex-shrink-0">
+            <button type="button" onclick="renderBestiaryMenu('${origin}')" class="btn btn-primary text-sm px-5 py-1.5">Back to Bestiary</button>
+        </div>`;
+    render(container);
+    setPanelViewLayout();
+};
+
+// --- Betty Dialogue & Tier 5 Mastery Hand-In ---
 function startBettyDialogue() {
     $('#betty-encounter-popup')?.classList.add('hidden');
     if (!player) return;
@@ -1154,21 +1852,116 @@ function startBettyDialogue() {
     } else if (player.bettyQuestState === 'declined') {
         renderBettyDialogue('re_engage');
     } else {
+        const pending = typeof getPendingBestiaryMasteries === 'function' ? getPendingBestiaryMasteries(player) : [];
+        const totalSpecies = typeof getBestiarySpeciesList === 'function' ? getBestiarySpeciesList().length : 34;
+        const claimedCount = Object.keys(player.bestiaryMasteryClaimed || {}).filter(k => player.bestiaryMasteryClaimed[k]).length;
         const idle = BETTY_DIALOGUE.betty_idle[Math.floor(Math.random() * BETTY_DIALOGUE.betty_idle.length)];
+
+        const pendingSection = pending.length > 0
+            ? `<div class="mb-5 p-3 rounded-lg bg-amber-950/60 border-2 border-amber-400/80 text-left space-y-2">
+                   <p class="text-xs font-bold text-amber-300 uppercase tracking-wider">🏆 Tier 5 Mastery Reports Ready (${pending.length})</p>
+                   <div class="flex flex-wrap gap-2">
+                       ${pending.map(k => {
+                           const m = MONSTER_SPECIES?.[k];
+                           return `<button type="button" onclick="renderBettyMasteryEvent('${k}')" class="btn btn-item text-xs py-1 px-3">${m?.emoji || '📖'} Report ${m?.name || k}</button>`;
+                       }).join('')}
+                   </div>
+               </div>`
+            : '';
+
         const container = document.createElement('div');
         container.innerHTML = `<div class="w-full h-full flex flex-col items-center justify-center p-4">
-            <div class="w-full max-w-lg text-center">
-                <h2 class="font-medieval text-2xl mb-4 title-glow">Betty's Corner</h2>
-                <p class="text-gray-400 mb-6 italic">"${idle}"</p>
+            <div class="w-full max-w-xl text-center">
+                <h2 class="font-medieval text-3xl mb-1 title-glow">Betty's Corner</h2>
+                <p class="text-xs text-amber-300/90 mb-4">Mastered Species Keepsakes: <strong>${claimedCount} / ${totalSpecies}</strong></p>
+                <p class="text-gray-300 mb-5 italic">"${idle}"</p>
+                ${pendingSection}
                 <div class="flex justify-center gap-4">
                     <button type="button" onclick="renderBestiaryMenu('betty')" class="btn btn-primary">View Bestiary</button>
-                    <button type="button" onclick="renderTown()" class="btn btn-primary">Leave</button>
+                    <button type="button" onclick="renderTownSquare()" class="btn btn-secondary">Leave</button>
                 </div>
             </div>
         </div>`;
         render(container);
     }
 }
+
+/**
+ * Displays Betty's unique species-specific Tier 5 Mastery celebration scene
+ * and presents the thematic Keepsake Key Item for the player to claim.
+ */
+window.renderBettyMasteryEvent = function(speciesKey) {
+    $('#betty-encounter-popup')?.classList.add('hidden');
+    const m = MONSTER_SPECIES?.[speciesKey];
+    const bData = BESTIARY_DATA?.[speciesKey];
+    const relic = getBestiaryRelicForSpecies(speciesKey);
+    if (!m || !bData || !relic) {
+        startBettyDialogue();
+        return;
+    }
+
+    gameState.currentView = 'dialogue';
+    const isBoss = isBestiaryBossSpecies(speciesKey);
+    const bonusPct = isBoss ? '10%' : '5%';
+    const dialogueData = typeof getBettyMasteryDialogue === 'function'
+        ? getBettyMasteryDialogue(speciesKey)
+        : (BETTY_DIALOGUE?.mastery_handins?.[speciesKey] || bData.bettyDialogue);
+    const linesHtml = (dialogueData?.intro || []).map(l => `<p class="text-gray-200 italic leading-relaxed">"${l}"</p>`).join('');
+    const giftNote = dialogueData?.giftNote || `Take this ${relic.name} as thanks for your research!`;
+
+    const container = document.createElement('div');
+    container.className = 'w-full h-full flex flex-col items-center justify-center p-3 overflow-y-auto inventory-scrollbar';
+    container.innerHTML = `<div class="w-full max-w-2xl bg-slate-900/95 border-2 border-amber-400/80 rounded-xl p-5 shadow-2xl text-center space-y-4">
+        <div>
+            <p class="text-[11px] font-bold uppercase tracking-widest text-amber-300">🏆 Bestiary Tier 5 Mastery Achieved</p>
+            <h2 class="font-medieval text-3xl text-white title-glow mt-1">${m.emoji || '📖'} ${m.name}</h2>
+        </div>
+        <div class="bg-slate-800/80 rounded-lg p-4 border border-slate-700 space-y-2.5 text-sm text-left">
+            <p class="text-xs font-bold text-purple-300 uppercase">Betty — Researcher of the Eight Towers</p>
+            ${linesHtml}
+            <p class="text-amber-200 italic pt-1 border-t border-slate-700/80">"${giftNote}"</p>
+        </div>
+        <div class="p-3 rounded-lg bg-amber-950/50 border border-amber-500/70 flex items-center justify-between gap-3 text-left">
+            <div class="flex items-center gap-3 min-w-0">
+                <span class="text-3xl leading-none flex-shrink-0">${relic.icon || '🏆'}</span>
+                <div class="min-w-0">
+                    <p class="font-bold text-sm text-amber-300">${relic.name}</p>
+                    <p class="text-xs text-gray-300 mt-0.5">${relic.description}</p>
+                </div>
+            </div>
+            <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-emerald-950 border border-emerald-500 text-emerald-300 flex-shrink-0">+${bonusPct} ALL</span>
+        </div>
+        <div class="flex justify-center gap-3 pt-1">
+            <button type="button" onclick="claimBettyMastery('${speciesKey}')" class="btn btn-item px-6 py-2">Accept ${relic.name}</button>
+        </div>
+    </div>`;
+    render(container);
+};
+
+window.claimBettyMastery = function(speciesKey) {
+    if (!player || !BESTIARY_DATA?.[speciesKey]) return;
+    player.bestiaryMasteryClaimed = player.bestiaryMasteryClaimed || {};
+
+    if (!player.bestiaryMasteryClaimed[speciesKey]) {
+        player.bestiaryMasteryClaimed[speciesKey] = true;
+        const relicKey = BESTIARY_DATA[speciesKey].relicKey;
+        if (relicKey && !(player.inventory.items?.[relicKey] > 0)) {
+            player.addToInventory(relicKey, 1, true);
+        }
+        const mName = MONSTER_SPECIES?.[speciesKey]?.name || speciesKey;
+        const pct = isBestiaryBossSpecies(speciesKey) ? '10%' : '5%';
+        addToLog(`🏆 Species Mastery Unlocked for <span class="font-bold text-amber-300">${mName}</span> (+${pct} Damage, Gold &amp; Loot)!`, 'text-amber-300 font-bold');
+        updateStatsView();
+        saveGame(false, true);
+    }
+
+    const remaining = typeof getPendingBestiaryMasteries === 'function' ? getPendingBestiaryMasteries(player) : [];
+    if (remaining.length > 0) {
+        renderBettyMasteryEvent(remaining[0]);
+    } else {
+        startBettyDialogue();
+    }
+};
 
 function renderBettyDialogue(sceneKey) {
     const scene = BETTY_DIALOGUE[sceneKey];
