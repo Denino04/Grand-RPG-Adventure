@@ -1,3 +1,11 @@
+// dialogue.js
+// Dialogue trees, interactive tutorial sequences, NPC ally barks, and Library books.
+// Referenced by: ui_helpers.js (tutorials), engine.js (ally dialogue), rendering.js (Betty & Library).
+
+// =============================================================================
+// SECTION 1: BETTY'S RESEARCH ENCOUNTER DIALOGUE
+// =============================================================================
+
 const BETTY_DIALOGUE = {
     first_encounter: {
         prompt: "Ah, h-hello... S-sorry to bother you. I, uhm... I heard you're a rather s-strong adventurer. Is that correct?",
@@ -24,6 +32,10 @@ const BETTY_DIALOGUE = {
     },
     re_engage: {
         prompt: "Oh, h-hello again. I... I don't suppose you've reconsidered my offer? I s-still need help with my research…",
+        options: {
+            A: { text: "Alright, I'll help you.", response: "R-really? Oh, thank you! H-here, take this Bestiary Notebook." },
+            B: { text: "Not right now.", response: "Oh... I understand. I'll be right here if you change your mind." }
+        }
     },
     betty_idle: [
         "Oh, hello again! How is the research going?",
@@ -35,91 +47,194 @@ const BETTY_DIALOGUE = {
     ]
 };
 
+// =============================================================================
+// SECTION 2: INTERACTIVE TUTORIAL SEQUENCES
+// =============================================================================
+
 const TUTORIAL_SEQUENCES = {
-    // --- NEW CONTINUOUS CREATION FLOW ---
+    // --- Character Creation Flow ---
     character_creation_flow: [
-        // Step 0: Welcome Modal
         {
             id: 'welcome',
             type: 'modal',
             content: "Welcome to Cocytus. Let's create your adventurer. First, choose your difficulty."
-            // No trigger, user clicks "Next" (from tutorial box) to advance
         },
-        // Step 1: Difficulty
         {
             id: 'difficulty_guide',
             targetId: '#creation-step-0',
             position: 'bottom',
             content: "Choose your difficulty. 'Hardcore' is the intended experience, but 'Medium' is fine if you're... cautious.",
-            // This trigger will listen for a click on any of the three difficulty divs
-            trigger: { type: 'click', targetId: '.tutorial-difficulty-btn' } 
+            trigger: { type: 'click', targetId: '.tutorial-difficulty-btn' }
         },
-        // Step 2: Name/Gender
         {
             id: 'step1_guide',
-            content: "Enter your Name and select a Gender. When you're done, hit Next.",
             targetId: '#creation-step-1',
             position: 'bottom',
+            content: "Enter your Name and select a Gender. When you're done, hit Next.",
             trigger: { type: 'click', targetId: '#to-step-2-btn' }
         },
-        // Step 3: Race
         {
             id: 'step2_guide',
-            content: "Select your Race. Details appear on the right. If you pick 'Elementals', you must also choose an Affinity.",
             targetId: '#race-selection-list',
             position: 'right',
+            content: "Select your Race. Details appear on the right. If you pick 'Elementals', you must also choose an Affinity.",
             trigger: { type: 'click', targetId: '#to-step-3-btn' }
         },
-        // Step 4: Class
         {
             id: 'step3_guide',
-            content: "Select your Class. This determines your starting stats, gear, and unique Signature Ability.",
             targetId: '#class-selection-list',
             position: 'right',
+            content: "Select your Class. This determines your starting stats, gear, and unique Signature Ability.",
             trigger: { type: 'click', targetId: '#to-step-4-btn' }
         },
-        // Step 5: Background
         {
             id: 'step4_guide',
-            content: "Finally, select your Background. This gives small bonuses as you level up.",
             targetId: '#background-selection-list',
             position: 'right',
+            content: "Finally, select your Background. This gives small bonuses as you level up.",
             trigger: { type: 'click', targetId: '#finalize-creation-btn' }
         },
-        // Step 6: Final Modal
         {
             id: 'finalize',
             type: 'modal',
             content: "I see… so this is the face of our future hero. Very well. Welcome, <Charname>, to the Frigid Land of Cocytus, where your chronicles will be written in ice.",
-            // This button will call the helper function that actually creates the character
-            nextButtonAction: 'tutorial_callInitGame()' 
+            nextButtonAction: 'tutorial_callInitGame()'
         }
     ],
 
+    // --- Main Town & HUD Walkthrough ---
     main_game_screen: [
-        { id: 'start', type: 'modal', content: "Alright, chump! So you're the new adventurer, eh? Don't look like much. Listen up. I'm gonna hold your hand through the basics so you don't get yourself killed on day one. Pay attention." },
-        { id: 'stats_screen', targetId: '#stats-screen-tutorial-target', position: 'right', content: "First things first, this is your Stat Screen. Everything you need to know about yourself is right here. That's your name, and below it, all your details—gender, race, class, background, the whole lot." },
-        { id: 'vitals', targetId: '#vitals-tutorial-target', position: 'right', content: "These three bars are your lifeblood. HP is Health—when it hits zero, you're dead. MP is Mana—your fuel for spells. EXP is Experience. Fill it up to get stronger." },
-        { id: 'equipment', targetId: '#equipment-tutorial-target', position: 'right', content: "Next is your gear. Weapons for hitting things, Catalysts for slinging magic, Armor for not getting holes poked in ya, a Shield for blocking, and Lures for picking a fight." },
-        { id: 'quests', targetId: '#quests-tutorial-target', position: 'right', content: "This here's your Quest Book. It's empty now, ya lazy sod. Go get a job!" },
-        { id: 'inv_char_buttons', targetId: '#inv-char-buttons-tutorial-target', position: 'right', content: "Down below are your Inventory and Character Sheet. One's for your loot, the other's for your guts. Go on, click the Inventory button.", trigger: { type: 'click', targetId: '#inventory-btn' } },
-        { id: 'inventory', targetId: '#main-view', position: 'top', content: "This is your bag. You got tabs for spells, items, and all your equipment. Try not to make a mess of it. Now close it by clicking the inventory button again.", trigger: { type: 'click', targetId: 'button[onclick*="returnFromInventory"]' } },
-        { id: 'character_sheet_prompt', targetId: '#inv-char-buttons-tutorial-target', position: 'right', content: "Good. Now open the Character Sheet.", trigger: { type: 'click', targetId: '#character-sheet-btn'}},
-        { id: 'character_sheet_choice', targetId: '#main-view', position: 'top', type: 'choice', content: "And this is your Character Sheet. Shows your stats and this is where you'll spend points when you level up. Now, do I need to explain what these stats do, or are you actually smart?", choices: { 'Yes': 'stat_explanation_flow', 'No': 'no_stat_explanation_flow' } },
+        {
+            id: 'start',
+            type: 'modal',
+            content: "Alright, chump! So you're the new adventurer, eh? Don't look like much. Listen up. I'm gonna hold your hand through the basics so you don't get yourself killed on day one. Pay attention."
+        },
+        {
+            id: 'stats_screen',
+            targetId: '#stats-screen-tutorial-target',
+            position: 'right',
+            content: "First things first, this is your Stat Screen. Everything you need to know about yourself is right here. That's your name, and below it, all your details—gender, race, class, background, the whole lot."
+        },
+        {
+            id: 'vitals',
+            targetId: '#vitals-tutorial-target',
+            position: 'right',
+            content: "These three bars are your lifeblood. HP is Health—when it hits zero, you're dead. MP is Mana—your fuel for spells. EXP is Experience. Fill it up to get stronger."
+        },
+        {
+            id: 'equipment',
+            targetId: '#equipment-tutorial-target',
+            position: 'right',
+            content: "Next is your gear. Weapons for hitting things, Catalysts for slinging magic, Armor for not getting holes poked in ya, a Shield for blocking, and Lures for picking a fight."
+        },
+        {
+            id: 'quests',
+            targetId: '#quests-tutorial-target',
+            position: 'right',
+            content: "This here's your Quest Book. It's empty now, ya lazy sod. Go get a job!"
+        },
+        {
+            id: 'inv_char_buttons',
+            targetId: '#inv-char-buttons-tutorial-target',
+            position: 'right',
+            content: "Down below are your Inventory and Character Sheet. One's for your loot, the other's for your guts. Go on, click the Inventory button.",
+            trigger: { type: 'click', targetId: '#inventory-btn' }
+        },
+        {
+            id: 'inventory',
+            targetId: '#main-view',
+            position: 'top',
+            content: "This is your bag. You got tabs for spells, items, and all your equipment. Try not to make a mess of it. Now close it by clicking Back or the Inventory button again.",
+            trigger: { type: 'click', targetId: 'button[onclick*="returnFromInventory"]' }
+        },
+        {
+            id: 'character_sheet_prompt',
+            targetId: '#inv-char-buttons-tutorial-target',
+            position: 'right',
+            content: "Good. Now open the Character Sheet.",
+            trigger: { type: 'click', targetId: '#character-sheet-btn' }
+        },
+        {
+            id: 'character_sheet_choice',
+            targetId: '#main-view',
+            position: 'top',
+            type: 'choice',
+            content: "And this is your Character Sheet. Shows your stats and this is where you'll spend points when you level up. Now, do I need to explain what these stats do, or are you actually smart?",
+            choices: {
+                'Yes': 'stat_explanation_flow',
+                'No': 'no_stat_explanation_flow'
+            }
+        }
     ],
+
     stat_explanation_flow: [
-        { id: 'stat_explain_modal', type: 'modal', content: "Hmph. Fine, put an old orc to work.<br><strong>Vigor</strong> is how tough you are; more Vigor, more HP.<br><strong>Focus</strong> is your brainpower; gives you more MP.<br><strong>Stamina</strong> is how long you can last; boosts your defenses.<br><strong>Strength</strong> is... well, it's strength. Makes your physical attacks hit harder.<br><strong>Intelligence</strong> is for you mages; makes your spells hurt more.<br><strong>And Luck?</strong> That's whether the gods are smiling on ya or not. Affects your loot, critical hits, all that random nonsense." },
+        {
+            id: 'stat_explain_modal',
+            type: 'modal',
+            content: "Hmph. Fine, put an old orc to work.<br><strong>Vigor</strong> is how tough you are; more Vigor, more HP.<br><strong>Focus</strong> is your brainpower; gives you more MP.<br><strong>Stamina</strong> is how long you can last; boosts your defenses.<br><strong>Strength</strong> is... well, it's strength. Makes your physical attacks hit harder.<br><strong>Intelligence</strong> is for you mages; makes your spells hurt more.<br><strong>And Luck?</strong> That's whether the gods are smiling on ya or not. Affects your loot, critical hits, all that random nonsense."
+        }
     ],
+
     no_stat_explanation_flow: [
-         { id: 'stat_explain_skip_modal', type: 'modal', content: "A smartypants, are we? Good. Let's move on then." },
+        {
+            id: 'stat_explain_skip_modal',
+            type: 'modal',
+            content: "A smartypants, are we? Good. Let's move on then."
+        }
     ],
+
+    // --- Town Tour, Expedition Map & First Battle ---
     continue_main_tutorial: [
-        { id: 'close_sheet_prompt', targetId: '#main-view', position: 'top', content: "Alright, that's enough reading. Close the sheet by clicking 'Done' so we can continue.", trigger: { type: 'click', targetId: 'button[onclick*="confirmStatAllocation"]'} },
-        { id: 'town_nav_checkpoint', type: 'checkpoint', requiredFlags: ['commercial_visited', 'arcane_visited', 'residential_visited'], targetId: '#main-view', position: 'top' },
-        { id: 'log', targetId: '#game-log-container', position: 'top', content: "This box here is your Log. It keeps track of everything you do. Check it if your memory's as bad as your face." },
-        { id: 'settings', targetId: 'button[onclick*="renderSettingsMenu"]', position: 'left', content: "The gear icon opens the settings menu. In there, you can change the difficulty, save your game, or export the save file. Don't be an idiot, save often." },
-        { id: 'to_wilderness', preAction: 'enableWilderness', targetId: 'button[onclick*="renderWildernessMenu"]', position: 'bottom', content: "Alright, lecture's over. Looks like you're ready for a real fight. Let's head to the Wilderness.", trigger: { type: 'click', targetId: 'button[onclick*="renderWildernessMenu"]' } },
-        { id: 'wilderness_select', targetId: '#main-view', position: 'top', content: "These are the surveyed areas. Most are too tough for a whelp like you. We'll start with the closest one.", trigger: { type: 'click', targetId: 'button[onclick*="startBattle"]' } },
+        {
+            id: 'close_sheet_prompt',
+            targetId: '#main-view',
+            position: 'top',
+            content: "Alright, that's enough reading. Close the sheet by clicking 'Done' so we can continue.",
+            trigger: { type: 'click', targetId: 'button[onclick*="confirmStatAllocation"]' }
+        },
+        {
+            id: 'town_nav_checkpoint',
+            type: 'checkpoint',
+            requiredFlags: ['commercial_visited', 'arcane_visited', 'residential_visited'],
+            targetId: '#main-view',
+            position: 'top'
+        },
+        {
+            id: 'log',
+            targetId: '#game-log-container',
+            position: 'top',
+            content: "This box here is your Log. It keeps track of everything you do. Check it if your memory's as bad as your face."
+        },
+        {
+            id: 'settings',
+            targetId: 'button[onclick*="renderSettingsMenu"]',
+            position: 'left',
+            content: "The gear icon opens the settings menu. In there, you can change the difficulty, save your game, or export the save file. Don't be an idiot, save often."
+        },
+        {
+            id: 'to_wilderness',
+            preAction: 'enableWilderness',
+            targetId: 'button[onclick*="renderWildernessMenu"]',
+            position: 'bottom',
+            content: "Alright, lecture's over. Looks like you're ready for a real fight. Let's head to the Wilderness.",
+            trigger: { type: 'click', targetId: 'button[onclick*="renderWildernessMenu"]' }
+        },
+        {
+            // Updated trigger from startBattle -> enterBiomeMap to match the Expedition Map rework
+            id: 'wilderness_select',
+            targetId: '#main-view',
+            position: 'top',
+            content: "These are the surveyed areas. Most are too tough for a whelp like you. We'll start with the first unlocked one—click 'Explore'.",
+            trigger: { type: 'click', targetId: 'button[onclick*="enterBiomeMap"], button[onclick*="startBattle"]' }
+        },
+        {
+            // Bridges the expedition node map into the first tutorial fight
+            id: 'map_node_select',
+            targetId: '#main-view',
+            position: 'top',
+            content: "This is the expedition map. Pick one of the glowing starting nodes at the bottom to step into your first fight!",
+            trigger: { type: 'click', targetId: '.map-node.next_available' }
+        },
         {
             id: 'battle_buffer',
             type: 'modal',
@@ -129,45 +244,72 @@ const TUTORIAL_SEQUENCES = {
             id: 'battle_intro',
             targetId: '#battle-grid',
             position: 'top',
-            content: "These are your actions: Move, Attack, Magic, Item, and Flee. The grid is the battlefield. You're blue, they're red. Simple. Now, go smash that goblin!"
+            content: "These are your actions: Move, Attack, Magic, Skills, Item, and Flee. The grid is the battlefield. You're blue, they're red. Simple. Now, go smash that enemy!"
         },
         {
             id: 'wait_for_goblin_death',
-            type: 'trigger_only', // Waits for the enemy_death trigger from battle.js
+            type: 'trigger_only',
             trigger: { type: 'enemy_death' }
         },
         {
             id: 'outro',
             type: 'modal',
             content: "Heh, you won. Not bad... for a rookie. That's everything I can teach ya. If you need a refresher on any of this, go read a book at the library. Now get back to town. Good luck out there, and try not to die.",
-            // *** CHANGED: Use a custom function on button click ***
-            nextButtonAction: 'completeBattleTutorial()' // This function will be defined in ui_helpers.js
+            nextButtonAction: 'completeBattleTutorial()'
         }
-        // *** REMOVED return_to_town step ***
     ],
+
+    // --- District Tour Branches ---
     commercial_district_tour: [
-        { id: 'commercial_explained', targetId: '#main-view', position: 'top', content: "Right, the market. That's the General Store, the Blacksmith's forge, and that shady alley... that's the Black Market. Go back to the Town Square when you're done looking.", trigger: { type: 'click', targetId: 'button[onclick*="renderTownSquare"]', setFlag: 'commercial_visited' } }
+        {
+            id: 'commercial_explained',
+            targetId: '#main-view',
+            position: 'top',
+            content: "Right, the market. That's the General Store, the Blacksmith's forge, and that shady alley... that's the Black Market. Go back to the Town Square when you're done looking.",
+            trigger: { type: 'click', targetId: 'button[onclick*="renderTownSquare"]', setFlag: 'commercial_visited' }
+        }
     ],
     arcane_district_tour: [
-        { id: 'arcane_explained', targetId: '#main-view', position: 'top', content: "Curious, eh? That big spire is the Sage's Tower, the glowing shop is the Enchantress's, and that hut is the Witch's place. Head back to the Town Square.", trigger: { type: 'click', targetId: 'button[onclick*="renderTownSquare"]', setFlag: 'arcane_visited' } }
+        {
+            id: 'arcane_explained',
+            targetId: '#main-view',
+            position: 'top',
+            content: "Curious, eh? That big spire is the Sage's Tower, the glowing shop is the Enchantress's, and that hut is the Witch's place. Head back to the Town Square.",
+            trigger: { type: 'click', targetId: 'button[onclick*="renderTownSquare"]', setFlag: 'arcane_visited' }
+        }
     ],
     residential_district_tour: [
-        { id: 'residential_explained', targetId: '#main-view', position: 'top', content: "Need a place to rest your head? The Inn is for sleeping, the Quest Board is for work, and now there's a Library if you forget something. Head back to the Town Square when you're ready.", trigger: { type: 'click', targetId: 'button[onclick*="renderTownSquare"]', setFlag: 'residential_visited' } }
+        {
+            id: 'residential_explained',
+            targetId: '#main-view',
+            position: 'top',
+            content: "Need a place to rest your head? The Inn is for sleeping, the Quest Board is for work, and now there's a Library if you forget something. Head back to the Town Square when you're ready.",
+            trigger: { type: 'click', targetId: 'button[onclick*="renderTownSquare"]', setFlag: 'residential_visited' }
+        }
     ]
 };
 
+// =============================================================================
+// SECTION 3: NPC ALLY DIALOGUE & COMBAT BARKS
+// =============================================================================
+
 const NPC_DIALOGUE = {
-    spiceChance: 0.10, // 10% chance to use cross-gender dialogue
+    spiceChance: 0.10, // 10% chance to assign cross-gender dialogue personality on recruit
+
+    // Fixed key names to match logAllyDialogueChance() calls ('ON_ATTACK', 'ON_CAST', 'ON_HEAL', 'ON_IDLE').
+    // Lowercase aliases are kept for backwards compatibility.
     random_chance: {
-        attack: 1,
-        cast: 1,
-        heal: 1,
-        idle: 1
+        ON_ATTACK: 0.25,
+        ON_CAST:   0.25,
+        ON_HEAL:   0.50,
+        ON_IDLE:   0.35,
+        attack:    0.25,
+        cast:      0.25,
+        heal:      0.50,
+        idle:      0.35
     },
 
-    // --- NEW DIALOGUE TYPES ---
-
-    // Time Based: If player lounges too long without clicking any button or closing the game (idle)
+    // --- Idle & Progression ---
     ON_IDLE: [
         {
             gender: 'Male',
@@ -195,7 +337,6 @@ const NPC_DIALOGUE = {
         }
     ],
 
-    // Dialogue for when ally levels up
     LEVEL_UP: [
         {
             gender: 'Male',
@@ -223,7 +364,7 @@ const NPC_DIALOGUE = {
         }
     ],
 
-    // Start Battle (Standard)
+    // --- Battle & Training Transitions ---
     START_BATTLE: [
         {
             gender: 'Male',
@@ -251,7 +392,6 @@ const NPC_DIALOGUE = {
         }
     ],
 
-    // Start Training (Training/Sparring)
     START_TRAIN: [
         {
             gender: 'Male',
@@ -279,7 +419,6 @@ const NPC_DIALOGUE = {
         }
     ],
 
-    // End Battle (Standard)
     END_BATTLE: [
         {
             gender: 'Male',
@@ -307,7 +446,6 @@ const NPC_DIALOGUE = {
         }
     ],
 
-    // End Training
     END_TRAIN: [
         {
             gender: 'Male',
@@ -335,7 +473,7 @@ const NPC_DIALOGUE = {
         }
     ],
 
-    // HP Threshold 50%
+    // --- Health Threshold Warnings ---
     HP_50: [
         {
             gender: 'Male',
@@ -363,7 +501,6 @@ const NPC_DIALOGUE = {
         }
     ],
 
-    // HP Threshold 10%
     HP_10: [
         {
             gender: 'Male',
@@ -391,91 +528,26 @@ const NPC_DIALOGUE = {
         }
     ],
 
-    // Ally Attacking
+    // --- Combat Actions ---
     ON_ATTACK: [
-        {
-            gender: 'Male',
-            lines: [
-                "Have some steel!",
-                "Smash!",
-                "This is how real damage is done."
-            ]
-        },
-        {
-            gender: 'Female',
-            lines: [
-                "A touch of my power!",
-                "Ha! Predictable!",
-                "Just for you, darling."
-            ]
-        },
-        {
-            gender: 'Neutral',
-            lines: [
-                "Executing physical contact protocol.",
-                "Damage delivered.",
-                "Impact successful."
-            ]
-        }
+        { gender: 'Male',    lines: ["Have some steel!", "Smash!", "This is how real damage is done."] },
+        { gender: 'Female',  lines: ["A touch of my power!", "Ha! Predictable!", "Just for you, darling."] },
+        { gender: 'Neutral', lines: ["Executing physical contact protocol.", "Damage delivered.", "Impact successful."] }
     ],
 
-    // Ally Casting Spell
     ON_CAST: [
-        {
-            gender: 'Male',
-            lines: [
-                "Feel the arcane force!",
-                "Witness true power!",
-                "Burn them down!"
-            ]
-        },
-        {
-            gender: 'Female',
-            lines: [
-                "A little magic goes a long way.",
-                "Such beautiful destruction!",
-                "Sparkle, sparkle!"
-            ]
-        },
-        {
-            gender: 'Neutral',
-            lines: [
-                "Commencing arcane discharge.",
-                "Spell matrix stable. Fire!",
-                "Target is now receiving magical energy."
-            ]
-        }
+        { gender: 'Male',    lines: ["Feel the arcane force!", "Witness true power!", "Burn them down!"] },
+        { gender: 'Female',  lines: ["A little magic goes a long way.", "Such beautiful destruction!", "Sparkle, sparkle!"] },
+        { gender: 'Neutral', lines: ["Commencing arcane discharge.", "Spell matrix stable. Fire!", "Target is now receiving magical energy."] }
     ],
 
-    // Ally Healing (Item or Spell)
     ON_HEAL: [
-        {
-            gender: 'Male',
-            lines: [
-                "Back in the fight! I'm not done yet.",
-                "A quick fix. Don't worry, Boss.",
-                "A moment's respite is all I need."
-            ]
-        },
-        {
-            gender: 'Female',
-            lines: [
-                "Feeling much better now, thank you!",
-                "A little potion to stay pretty!",
-                "Don't worry, I'm recovering nicely."
-            ]
-        },
-        {
-            gender: 'Neutral',
-            lines: [
-                "Healing protocol executed.",
-                "Vitality replenished. Resuming combat status.",
-                "Resource consumption successful."
-            ]
-        }
+        { gender: 'Male',    lines: ["Back in the fight! I'm not done yet.", "A quick fix. Don't worry, Boss.", "A moment's respite is all I need."] },
+        { gender: 'Female',  lines: ["Feeling much better now, thank you!", "A little potion to stay pretty!", "Don't worry, I'm recovering nicely."] },
+        { gender: 'Neutral', lines: ["Healing protocol executed.", "Vitality replenished. Resuming combat status.", "Resource consumption successful."] }
     ],
 
-    // Dialogue for when the ally is recruited
+    // --- Contract Lifecycle (Recruit, Dismiss, Fired, Flee) ---
     RECRUIT: [
         {
             gender: 'Male',
@@ -508,8 +580,7 @@ const NPC_DIALOGUE = {
             ]
         }
     ],
-    
-    // Dialogue for when the ally is dismissed by the player
+
     DISMISS: [
         {
             gender: 'Male',
@@ -542,8 +613,7 @@ const NPC_DIALOGUE = {
             ]
         }
     ],
-    
-    // Dialogue for when the ally is fired (failed to pay salary)
+
     FIRED: [
         {
             gender: 'Male',
@@ -576,8 +646,7 @@ const NPC_DIALOGUE = {
             ]
         }
     ],
-    
-    // Dialogue for when the ally flees battle (HP hits 0)
+
     FLEE: [
         {
             gender: 'Male',
@@ -615,6 +684,9 @@ const NPC_DIALOGUE = {
     ]
 };
 
+// =============================================================================
+// SECTION 4: LIBRARY BOOKS
+// =============================================================================
 
 const LIBRARY_BOOKS = {
     'cocytus_guidebook': {
@@ -622,13 +694,13 @@ const LIBRARY_BOOKS = {
         author: "Captain Org",
         isDynamic: false,
         chapters: [
-            { 
-                title: "On Your Stats", 
+            {
+                title: "On Your Stats",
                 content: `
                     <p class="mb-2"><strong>Your Stat Screen:</strong> Everything you need to know about yourself is right here. That's your name, and below it, all your details—gender, race, class, background, the whole lot.</p>
                     <p class="mb-2"><strong>The Three Bars:</strong><br>
                     - <strong>HP (Health):</strong> When it hits zero, you're dead. Simple.<br>
-                    - <strong>MP (Mana):</strong> Your fuel for spells. Run out, and you're just waving your hands around.<br>
+                    - <strong>MP (Mana):</strong> Your fuel for spells and combat arts. Run out, and you're just waving your hands around.<br>
                     - <strong>EXP (Experience):</strong> Fill it up by fighting and finishing quests to get stronger. Got it?</p>
                     <p class="mb-2"><strong>Your Gear:</strong><br>
                     - <strong>Weapons:</strong> For hitting things. Swords, axes, your bare fists, whatever.<br>
@@ -637,7 +709,7 @@ const LIBRARY_BOOKS = {
                     - <strong>A Shield:</strong> For blocking or parrying, if you're feeling fancy.<br>
                     - <strong>Lures:</strong> They lure out monsters when you're lookin' for a bigger fight.</p>
                     <p><strong>Quest Book:</strong> It's where you track your jobs. Don't let it stay empty.</p>
-                ` 
+                `
             },
             {
                 title: "On Attributes",
@@ -660,7 +732,7 @@ const LIBRARY_BOOKS = {
                     <ul class="list-disc list-inside ml-4">
                         <li><strong>Commercial District:</strong> Where the money is. The General Store, the Blacksmith, and the shady Black Market are there.</li>
                         <li><strong>Arcane Quarter:</strong> For you magic nerds. You'll find the Sage's Tower, the Enchantress, and the Witch's hut.</li>
-                        <li><strong>Residential Area:</strong> Has the Inn for sleeping, the Quest Board for work, and the Library for when you forget this stuff.</li>
+                        <li><strong>Residential Area:</strong> Has the Inn for sleeping, the Quest Board for work, the Barracks for hiring muscle, and the Library for when you forget this stuff.</li>
                     </ul>
                 `
             },
@@ -668,10 +740,11 @@ const LIBRARY_BOOKS = {
                 title: "On Combat",
                 content: `
                     <p>When a fight starts, you've got your actions:</p>
-                     <ul class="list-disc list-inside ml-4">
+                    <ul class="list-disc list-inside ml-4">
                         <li><strong>Move:</strong> To walk around the grid.</li>
                         <li><strong>Attack:</strong> To hit whatever's in your weapon's range.</li>
                         <li><strong>Magic:</strong> To cast a spell, if you have one.</li>
+                        <li><strong>Skills:</strong> To use your class Signature Ability or equipped Skill Tree arts and stances.</li>
                         <li><strong>Item:</strong> To use something from your bag.</li>
                         <li><strong>Flee:</strong> To run away like a coward.</li>
                     </ul>
@@ -711,7 +784,7 @@ const LIBRARY_BOOKS = {
         title: "Foundational Formulations, Vol. II",
         author: "Kiky Dionysson",
         chapters: [
-             {
+            {
                 title: "Foreword",
                 content: `<p>More complex concoctions for the aspiring alchemist. These require rarer reagents and a steady hand.</p>`
             }
@@ -724,29 +797,16 @@ const LIBRARY_BOOKS = {
         title: "Foundational Formulations, Vol. III",
         author: "Kiky Dionysson",
         chapters: [
-             {
+            {
                 title: "Foreword",
                 content: `<p>Masterwork formulas for powerful and volatile potions. Do not attempt without significant experience.</p>`
             }
         ]
     },
-    'casino_clues': {
-        isDynamic: true,
-        recipeType: 'clues', // Custom type
-        title: "A Scrambled Note",
-        author: "???",
-        chapters: [
-            {
-                title: "Fragments",
-                content: `<p>You smooth out the scraps of paper you've found. It seems to be a code, but the order is jumbled...</p>`
-            }
-            // Dynamic chapters will be added here by renderBook
-        ]
-    },
     'home_grease_recipes': {
         isDynamic: true,
         recipeType: 'alchemy',
-        tier: 1, // Matches the new grease recipes
+        tier: 1,
         title: "Home Recipe for Homemade Grease",
         author: "Nathalie Mahesvara",
         chapters: [
@@ -754,9 +814,18 @@ const LIBRARY_BOOKS = {
                 title: "Introduction",
                 content: `<p class="italic">"Kiky keeps all their notes in those dreadfully dry 'Formulations' books, talking about 'thermal insulators' and 'anti-entropic fields.' It all sounds so complicated! I find it's much simpler. A bit of this, a bit of that, and you have a lovely paste to help you in a fight. Here are a few of my own recipes. They're much easier to follow, and they smell better, too!"</p>`
             }
-            // Dynamic chapters for each grease recipe will be added here by renderBook()
         ]
     },
+    'casino_clues': {
+        isDynamic: true,
+        recipeType: 'clues',
+        title: "A Scrambled Note",
+        author: "???",
+        chapters: [
+            {
+                title: "Fragments",
+                content: `<p>You smooth out the scraps of paper you've found. It seems to be a code, but the order is jumbled...</p>`
+            }
+        ]
+    }
 };
-
-

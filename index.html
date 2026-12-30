@@ -4,37 +4,55 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Chronicles of Cocytus</title>
+
+    <!-- =================================================================== -->
+    <!-- EXTERNAL DEPENDENCIES: Tailwind, Google Fonts, Firebase & Analytics -->
+    <!-- =================================================================== -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=MedievalSharp&display=swap" rel="stylesheet">
 
+    <!-- Firebase SDK (Compat v9) -->
     <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore-compat.js"></script>
 
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5801035709138116" crossorigin="anonymous"></script>  
-    
+    <!-- Ads & Vercel Analytics -->
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5801035709138116" crossorigin="anonymous"></script>
     <script>
         window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+        // Only inject Vercel Insights on deployed hosts (avoids 404/MIME errors on Live Server)
+        if (
+            window.location.protocol !== 'file:' &&
+            window.location.hostname !== 'localhost' &&
+            window.location.hostname !== '127.0.0.1'
+        ) {
+            const vaScript = document.createElement('script');
+            vaScript.defer = true;
+            vaScript.src = '/_vercel/insights/script.js';
+            document.head.appendChild(vaScript);
+        }
     </script>
-    <script src="/_vercel/insights/script.js"></script>
 
-<style>
-        /* --- Root Variables & Themes --- */
+    <style>
+        /* =====================================================================
+           SECTION 1: ROOT THEME VARIABLES (Wintry Default Palette)
+           Dynamically overridden by applyTheme() in ui_helpers.js
+           ===================================================================== */
         :root {
-            /* Wintry Backgrounds */
+            /* Surfaces & Borders */
             --bg-main: linear-gradient(to bottom right, #0f172a, #020617);
-            --bg-secondary: #020617; 
+            --bg-secondary: #020617;
             --bg-log: rgba(2, 6, 23, 0.5);
             --bg-tooltip: #020617;
             --border-main: #334155;
-            
-            /* Wintry Text */
-            --text-main: #dbeafe; 
-            --text-accent: #60a5fa; 
 
-            /* Buttons */
+            /* Typography */
+            --text-main: #dbeafe;
+            --text-accent: #60a5fa;
+
+            /* Button Palettes */
             --btn-primary-bg: #1e3a8a;
             --btn-primary-bg-hover: #1e40af;
             --btn-primary-border: #1e40af;
@@ -44,7 +62,7 @@
             --btn-action-bg-hover: #ef4444;
             --btn-action-border: #991b1b;
             --btn-action-border-hover: #b91c1c;
-            
+
             --btn-magic-bg: #1e3a8a;
             --btn-magic-bg-hover: #1e40af;
             --btn-magic-border: #1e40af;
@@ -61,7 +79,13 @@
             --btn-flee-border-hover: #525f76;
         }
 
-        html { font-size: 14px; }
+        /* =====================================================================
+           SECTION 2: BASE LAYOUT & VISIBILITY STATES
+           ===================================================================== */
+        html {
+            font-size: 14px;
+        }
+
         body {
             font-family: 'Inter', sans-serif;
             background-color: var(--bg-secondary);
@@ -71,154 +95,490 @@
             -ms-user-select: none;
             user-select: none;
         }
+
+        /* Re-enable text selection inside form fields and debug state dumps */
+        input,
+        textarea,
+        select,
+        #debug-content {
+            -webkit-user-select: text;
+            -moz-user-select: text;
+            -ms-user-select: text;
+            user-select: text;
+        }
+
         @media (max-width: 768px) {
-            body { display: block; padding: 1rem 0; }
+            body {
+                display: block;
+                padding: 1rem 0;
+            }
+            body.view-skill_tree {
+                overflow: hidden;
+                padding: 0;
+            }
         }
-        #persistent-buttons { display: none; }
-        body.in-game:not(.view-battle):not(.view-inventory):not(.view-character_sheet):not(.view-character_sheet_levelup) #persistent-buttons { display: flex; }
 
-        /* --- Page Wrapper Visibility --- */
-        #menu-wrapper, #game-wrapper {
-            display: flex; align-items: center; justify-content: center; min-height: 100vh; width: 100%;
+        /* Menu vs. In-Game Screen Switching */
+        #menu-wrapper,
+        #game-wrapper {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            width: 100%;
         }
-        #game-wrapper { display: none; }
-        body.in-game #menu-wrapper { display: none; }
-        body.in-game #game-wrapper { display: flex; }
 
-        /* --- Auth Visibility --- */
-        body.logged-out #post-auth-section { display: none; }
-        body.logged-in #auth-buttons { display: none; }
-        #post-auth-section { display: none; }
-        body.logged-in #post-auth-section { display: block; }
+        #game-wrapper {
+            display: none;
+        }
 
-        /* --- Component Styling --- */
-        .font-medieval { font-family: 'MedievalSharp', cursive; }
-        
-        #game-container { 
-            background-image: var(--bg-main);
+        body.in-game #menu-wrapper {
+            display: none;
+        }
+
+        body.in-game #game-wrapper {
+            display: flex;
+        }
+
+        /* Persistent Settings/Exit Buttons (hidden during battle & overlays) */
+        #persistent-buttons {
+            display: none;
+        }
+
+        body.in-game:not(.view-battle):not(.view-inventory):not(.view-character_sheet):not(.view-character_sheet_levelup):not(.view-skill_tree) #persistent-buttons {
+            display: flex;
+        }
+
+        /* Selected Skill Node Highlight */
+        .skill-node-selected {
+            filter: drop-shadow(0 0 28px rgba(250, 204, 21, 0.95)) !important;
+            z-index: 35 !important;
+        }
+
+        /* Firebase Auth State Switching */
+        #post-auth-section {
+            display: none;
+        }
+
+        body.logged-in #auth-buttons {
+            display: none;
+        }
+
+        body.logged-in #post-auth-section {
+            display: block;
+        }
+
+        /* =====================================================================
+           SECTION 3: TYPOGRAPHY, SURFACES & SCROLLBARS
+           ===================================================================== */
+        .font-medieval {
+            font-family: 'MedievalSharp', cursive;
+        }
+
+        #start-screen,
+        #game-container {
             border-color: #38bdf8;
             box-shadow: 0 0 30px rgba(147, 197, 253, 0.2), inset 0 0 15px rgba(147, 197, 253, 0.1);
+        }
+
+        #game-container {
+            background-image: var(--bg-main);
             border-width: 2px;
         }
-        #stats-view, .bg-slate-800 { background-color: var(--bg-secondary); }
-        #stats-view { border-right: 2px solid var(--border-main); }
-        #main-view { 
-            background-color: color-mix(in srgb, var(--bg-secondary) 50%, transparent); 
+
+        #stats-view,
+        .bg-slate-800 {
+            background-color: var(--bg-secondary);
+        }
+
+        #stats-view {
+            border-right: 2px solid var(--border-main);
+        }
+
+        #main-view {
+            background-color: color-mix(in srgb, var(--bg-secondary) 50%, transparent);
             border: 1px solid var(--border-main);
         }
-        #game-log-container { 
-            background-color: var(--bg-log); 
+
+        #game-log-container {
+            background-color: var(--bg-log);
             border: 1px solid var(--border-main);
         }
-        #game-log { color: var(--text-main); display: flex; flex-direction: column; }
-        #tooltip { background-color: var(--bg-tooltip); border-color: var(--border-main); }
-        #player-name, .text-yellow-300 { color: var(--text-accent); }
-        .text-gray-200 { color: var(--text-main); }
 
-        /* --- Scrollbar --- */
-        .inventory-scrollbar::-webkit-scrollbar { width: 8px; }
-        .inventory-scrollbar::-webkit-scrollbar-track { background: var(--bg-secondary); border-radius: 4px; }
-        .inventory-scrollbar::-webkit-scrollbar-thumb { background-color: #4a5568; border-radius: 4px; border: 1px solid var(--bg-secondary); }
-        .inventory-scrollbar::-webkit-scrollbar-thumb:hover { background-color: #6b7280; }
+        #game-log {
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+        }
 
-        /* --- Buttons --- */
+        #player-name,
+        .text-yellow-300 {
+            color: var(--text-accent);
+        }
+
+        .text-gray-200 {
+            color: var(--text-main);
+        }
+
+        /* Custom Scrollbars */
+        .inventory-scrollbar::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .inventory-scrollbar::-webkit-scrollbar-track {
+            background: var(--bg-secondary);
+            border-radius: 4px;
+        }
+
+        .inventory-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #4a5568;
+            border-radius: 4px;
+            border: 1px solid var(--bg-secondary);
+        }
+
+        .inventory-scrollbar::-webkit-scrollbar-thumb:hover {
+            background-color: #6b7280;
+        }
+
+        /* Decorative Glow & Start Screen Divider */
+        @keyframes slow-glow {
+            0%, 100% {
+                text-shadow: 0 0 15px rgba(224, 242, 254, 0.5), 0 0 5px rgba(147, 197, 253, 0.3);
+            }
+            50% {
+                text-shadow: 0 0 25px rgba(147, 197, 253, 0.8), 0 0 10px rgba(147, 197, 253, 0.5);
+            }
+        }
+
+        h1, h2, h3, .title-glow {
+            animation: slow-glow 4s ease-in-out infinite;
+        }
+
+        .decorative-divider {
+            height: 2px;
+            background: linear-gradient(to right, transparent, rgba(147, 197, 253, 0.6), transparent);
+            position: relative;
+            margin: 2rem 0;
+        }
+
+        .decorative-divider::before {
+            content: '❄';
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            background-color: #0f172a;
+            border-radius: 9999px;
+            color: #93c5fd;
+            padding: 0 0.75rem;
+            font-size: 1.5rem;
+            line-height: 1;
+        }
+
+        /* =====================================================================
+           SECTION 4: BUTTONS
+           ===================================================================== */
         .btn {
-            padding: 0.5rem 1rem; border-radius: 0.5rem; font-weight: 600;
-            color: #dbeafe; font-family: 'MedievalSharp', cursive;
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            color: #dbeafe;
+            font-family: 'MedievalSharp', cursive;
             transition: all 0.3s ease;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -1px rgba(0, 0, 0, 0.2), inset 0 -2px 0 0 rgba(0,0,0,0.2);
+            box-shadow:
+                0 4px 6px -1px rgba(0, 0, 0, 0.3),
+                0 2px 4px -1px rgba(0, 0, 0, 0.2),
+                inset 0 -2px 0 0 rgba(0, 0, 0, 0.2);
             border-bottom-width: 4px;
         }
+
         .btn:hover:not(:disabled) {
-            color: #ffffff; transform: translateY(-2px);
-            box-shadow: 0 0 15px rgba(147, 197, 253, 0.3), 0 6px 10px -1px rgba(0, 0, 0, 0.3), inset 0 -1px 0 0 rgba(0,0,0,0.1);
+            color: #ffffff;
+            transform: translateY(-2px);
+            box-shadow:
+                0 0 15px rgba(147, 197, 253, 0.3),
+                0 6px 10px -1px rgba(0, 0, 0, 0.3),
+                inset 0 -1px 0 0 rgba(0, 0, 0, 0.1);
         }
-        .btn:disabled { background-color: #6b7280; border-color: #374151; cursor: not-allowed; opacity: 0.6; }
-        
-        .btn-primary { background-color: var(--btn-primary-bg); border-color: var(--btn-primary-border); }
-        .btn-primary:hover:not(:disabled) { background-color: var(--btn-primary-bg-hover); border-color: var(--btn-primary-border-hover); }
-        
-        /* Start screen button override */
-        #start-screen .btn-primary { background-color: var(--btn-primary-bg); border-color: var(--btn-primary-border); }
-        #start-screen .btn-primary:hover:not(:disabled) { background-color: var(--btn-primary-bg-hover); border-color: var(--btn-primary-border-hover); }
-        
-        .btn-action { background-color: var(--btn-action-bg); border-color: var(--btn-action-border); }
-        .btn-action:hover:not(:disabled) { background-color: var(--btn-action-bg-hover); border-color: var(--btn-action-border-hover); }
-        .btn-magic { background-color: var(--btn-magic-bg); border-color: var(--btn-magic-border); }
-        .btn-magic:hover:not(:disabled) { background-color: var(--btn-magic-bg-hover); border-color: var(--btn-magic-border-hover); }
-        .btn-item { background-color: var(--btn-item-bg); border-color: var(--btn-item-border); }
-        .btn-item:hover:not(:disabled) { background-color: var(--btn-item-bg-hover); border-color: var(--btn-item-border-hover); }
-        .btn-flee { background-color: var(--btn-flee-bg); border-color: var(--btn-flee-border); }
-        .btn-flee:hover:not(:disabled) { background-color: var(--btn-flee-bg-hover); border-color: var(--btn-flee-border-hover); }
-        
-        .btn-secondary { background-color: #374151; border-color: #4b5563; color: #9ca3af; }
-        .btn-secondary:hover:not(:disabled) { background-color: #4b5563; border-color: #525f76; color: #d1d5db; }
 
-        /* --- Tooltip & Popups --- */
-        #tooltip { position: fixed; display: none; z-index: 100; pointer-events: none; transition: opacity 0.2s; }
+        .btn:disabled {
+            background-color: #6b7280;
+            border-color: #374151;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        .btn-primary {
+            background-color: var(--btn-primary-bg);
+            border-color: var(--btn-primary-border);
+        }
+        .btn-primary:hover:not(:disabled) {
+            background-color: var(--btn-primary-bg-hover);
+            border-color: var(--btn-primary-border-hover);
+        }
+
+        .btn-action {
+            background-color: var(--btn-action-bg);
+            border-color: var(--btn-action-border);
+        }
+        .btn-action:hover:not(:disabled) {
+            background-color: var(--btn-action-bg-hover);
+            border-color: var(--btn-action-border-hover);
+        }
+
+        .btn-magic {
+            background-color: var(--btn-magic-bg);
+            border-color: var(--btn-magic-border);
+        }
+        .btn-magic:hover:not(:disabled) {
+            background-color: var(--btn-magic-bg-hover);
+            border-color: var(--btn-magic-border-hover);
+        }
+
+        .btn-item {
+            background-color: var(--btn-item-bg);
+            border-color: var(--btn-item-border);
+        }
+        .btn-item:hover:not(:disabled) {
+            background-color: var(--btn-item-bg-hover);
+            border-color: var(--btn-item-border-hover);
+        }
+
+        .btn-flee {
+            background-color: var(--btn-flee-bg);
+            border-color: var(--btn-flee-border);
+        }
+        .btn-flee:hover:not(:disabled) {
+            background-color: var(--btn-flee-bg-hover);
+            border-color: var(--btn-flee-border-hover);
+        }
+
+        .btn-secondary {
+            background-color: #374151;
+            border-color: #4b5563;
+            color: #9ca3af;
+        }
+        .btn-secondary:hover:not(:disabled) {
+            background-color: #4b5563;
+            border-color: #525f76;
+            color: #d1d5db;
+        }
+
+        /* =====================================================================
+           SECTION 5: TOOLTIPS, POPUPS & TUTORIAL ARROWS
+           ===================================================================== */
+        #tooltip {
+            position: fixed;
+            display: none;
+            z-index: 200; /* Above modals (100) and Debug Console (150) */
+            pointer-events: none;
+            background-color: var(--bg-tooltip);
+            border-color: var(--border-main);
+            transition: opacity 0.2s;
+        }
+
         @keyframes pulse-light {
-          0%, 100% { box-shadow: 0 0 10px 0px rgba(216, 180, 254, 0.5); }
-          50% { box-shadow: 0 0 20px 8px rgba(216, 180, 254, 0.1); }
+            0%, 100% { box-shadow: 0 0 10px 0 rgba(216, 180, 254, 0.5); }
+            50% { box-shadow: 0 0 20px 8px rgba(216, 180, 254, 0.1); }
         }
-        #betty-encounter-popup { animation: pulse-light 2.5s infinite; }
 
-        /* --- Tutorial Arrows --- */
-        #tutorial-box::after { content: ''; position: absolute; width: 0; height: 0; border-style: solid; }
-        #tutorial-box.arrow-left::after { top: 50%; right: 100%; margin-top: -10px; border-width: 10px; border-color: transparent rgba(30, 41, 59, 0.95) transparent transparent; }
-        #tutorial-box.arrow-right::after { top: 50%; left: 100%; margin-top: -10px; border-width: 10px; border-color: transparent transparent transparent rgba(30, 41, 59, 0.95); }
-        #tutorial-box.arrow-top::after { bottom: 100%; left: 50%; margin-left: -10px; border-width: 10px; border-color: transparent transparent rgba(30, 41, 59, 0.95) transparent; }
-        #tutorial-box.arrow-bottom::after { top: 100%; left: 50%; margin-left: -10px; border-width: 10px; border-color: rgba(30, 41, 59, 0.95) transparent transparent transparent; }
+        #betty-encounter-popup {
+            animation: pulse-light 2.5s infinite;
+        }
 
-        /* --- Battle Grid --- */
-        .grid-cell { border: 1px solid #4a5568; background-color: #2d3748; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: bold; color: white; cursor: pointer; transition: background-color 0.2s; position: relative; font-size: 1.5rem; line-height: 1; }
-        .enemy-hp-bar-bg { position: absolute; bottom: 4px; left: 10%; width: 80%; height: 5px; background-color: rgba(0,0,0,0.7); border-radius: 2px; border: 1px solid rgba(255, 255, 255, 0.2); }
-        .enemy-hp-bar { height: 100%; background-color: #ef4444; border-radius: 2px; transition: width 0.3s ease-out; }
-        .grid-cell-empty { background-color: transparent; border: none; }
+        #tutorial-box::after {
+            content: '';
+            position: absolute;
+            width: 0;
+            height: 0;
+            border-style: solid;
+        }
+        #tutorial-box.arrow-left::after {
+            top: 50%;
+            right: 100%;
+            margin-top: -10px;
+            border-width: 10px;
+            border-color: transparent rgba(30, 41, 59, 0.95) transparent transparent;
+        }
+        #tutorial-box.arrow-right::after {
+            top: 50%;
+            left: 100%;
+            margin-top: -10px;
+            border-width: 10px;
+            border-color: transparent transparent transparent rgba(30, 41, 59, 0.95);
+        }
+        #tutorial-box.arrow-top::after {
+            bottom: 100%;
+            left: 50%;
+            margin-left: -10px;
+            border-width: 10px;
+            border-color: transparent transparent rgba(30, 41, 59, 0.95) transparent;
+        }
+        #tutorial-box.arrow-bottom::after {
+            top: 100%;
+            left: 50%;
+            margin-left: -10px;
+            border-width: 10px;
+            border-color: rgba(30, 41, 59, 0.95) transparent transparent transparent;
+        }
+
+        /* =====================================================================
+           SECTION 6: BATTLE GRID
+           (Targeting border overlays are injected dynamically by ui_helpers.js)
+           ===================================================================== */
+        .grid-cell {
+            border: 1px solid #4a5568;
+            background-color: #2d3748;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            position: relative;
+            font-size: 1.5rem;
+            line-height: 1;
+        }
+
+        .grid-cell-empty {
+            background-color: transparent;
+            border: none;
+        }
+
+        /* Entity & Tile States */
         .grid-cell.player { background-color: #3b82f6; }
         .grid-cell.enemy { background-color: #b91c1c; }
+        .grid-cell.ally { background-color: #0e7490; border-color: #155e75; }
         .grid-cell.obstacle { background-color: #78716c; font-size: 1.25rem; }
+        .grid-cell.terrain { background-color: #4a5568; opacity: 0.8; cursor: not-allowed; border: 1px solid #2d3748; }
         .grid-cell.walkable { background-color: #22c55e; opacity: 0.7; }
         .grid-cell.attackable { background-color: #f97316; opacity: 0.7; }
         .grid-cell.magic-attackable { background-color: #a855f7; opacity: 0.7; }
         .grid-cell.splash-targetable { background-color: #f87171; opacity: 0.6; }
-        .grid-cell.terrain { background-color: #4a5568; opacity: 0.8; cursor: not-allowed; border: 1px solid #2d3748; }
         .grid-cell.item-attackable { background-color: #16a34a; opacity: 0.7; }
-        
-        .grid-cell.ally { background-color: #0e7490; border-color: #155e75; }
-        .ally-emoji { font-size: 1.5rem; line-height: 1; }
-        .ally-hp-bar-bg { position: absolute; bottom: 4px; left: 10%; width: 80%; height: 5px; background-color: rgba(0,0,0,0.7); border-radius: 2px; border: 1px solid rgba(255, 255, 255, 0.2); }
-        .ally-hp-bar { height: 100%; background-color: #22c55e; border-radius: 2px; transition: width 0.3s ease-out; }
-        .grid-cell.magic-targetable-ally { background-color: #059669; opacity: 0.8; }
+        .grid-cell.magic-targetable-ally,
         .grid-cell.item-targetable-ally { background-color: #059669; opacity: 0.8; }
 
-        /* --- Garden Styles (FIXED for Old Style) --- */
-        .garden-plot { 
-            aspect-ratio: 1 / 1; 
-            width: auto; height: auto; 
-            min-width: 40px; min-height: 40px; 
-            display: flex; align-items: center; justify-content: center; 
-            border-radius: 0.5rem; border: 2px solid; 
-            cursor: pointer; font-size: 1.5rem; /* Adjusted size */
-            transition: all 0.2s; position: relative; 
+        .ally-emoji {
+            font-size: 1.5rem;
+            line-height: 1;
         }
-        .garden-timer { 
-            position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); 
-            background-color: rgba(0, 0, 0, 0.6); color: white; 
-            font-size: 0.6rem; font-weight: bold; padding: 1px 4px; 
-            border-radius: 4px; white-space: nowrap; pointer-events: none;
+
+        .enemy-hp-bar-bg,
+        .ally-hp-bar-bg {
+            position: absolute;
+            bottom: 4px;
+            left: 10%;
+            width: 80%;
+            height: 5px;
+            background-color: rgba(0, 0, 0, 0.7);
+            border-radius: 2px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
         }
+
+        .enemy-hp-bar {
+            height: 100%;
+            background-color: #ef4444;
+            border-radius: 2px;
+            transition: width 0.3s ease-out;
+        }
+
+        .ally-hp-bar {
+            height: 100%;
+            background-color: #22c55e;
+            border-radius: 2px;
+            transition: width 0.3s ease-out;
+        }
+
+        /* =====================================================================
+           SECTION 7: HOUSING — GARDEN & ALCHEMY LAB
+           ===================================================================== */
+        .garden-plot {
+            aspect-ratio: 1 / 1;
+            width: auto;
+            height: auto;
+            min-width: 40px;
+            min-height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 0.5rem;
+            border: 2px solid;
+            cursor: pointer;
+            font-size: 1.5rem;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .garden-timer {
+            position: absolute;
+            bottom: 2px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(0, 0, 0, 0.6);
+            color: white;
+            font-size: 0.6rem;
+            font-weight: bold;
+            padding: 1px 4px;
+            border-radius: 4px;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
         .garden-plot-dirt { background-color: #5c4033; border-color: #8b4513; }
         .garden-plot-dirt:hover { background-color: #7a5230; }
         .garden-plot-growing { background-color: #22c55e; border-color: #16a34a; }
         .garden-plot-ready { background-color: #f59e0b; border-color: #d97706; animation: pulse-light 2s infinite; }
-        .garden-plot-ready:hover { background-color: #fbbF24; }
-        .tree-plot { border-color: #10b981; } /* Just to differentiate slightly if needed */
+        .garden-plot-ready:hover { background-color: #fbbf24; }
+        .tree-plot { border-color: #10b981; }
 
-        /* --- Alchemy Lab Styles --- */
-        .alchemy-station { display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: auto auto auto; gap: 1rem; align-items: center; justify-content: center; width: 100%; max-width: 600px; margin: 0 auto; position: relative; }
-        .alchemy-slot { border: 2px dashed #4a5568; border-radius: 0.5rem; height: 80px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0.5rem; font-size: 0.8rem; color: #9ca3af; cursor: pointer; transition: all 0.2s; background-color: #1f2937; position: relative; }
-        .alchemy-slot:hover { border-color: var(--text-accent); color: var(--text-accent); }
-        .alchemy-slot.filled { border-style: solid; border-color: #3b82f6; background-color: #2d3748; color: white; font-weight: bold; cursor: default; }
+        /* Alchemy Station */
+        .alchemy-station {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            grid-template-rows: auto auto auto;
+            gap: 1rem;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+            position: relative;
+        }
+
+        .alchemy-slot {
+            border: 2px dashed #4a5568;
+            border-radius: 0.5rem;
+            height: 80px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 0.5rem;
+            font-size: 0.8rem;
+            color: #9ca3af;
+            cursor: pointer;
+            transition: all 0.2s;
+            background-color: #1f2937;
+            position: relative;
+        }
+
+        .alchemy-slot:hover {
+            border-color: var(--text-accent);
+            color: var(--text-accent);
+        }
+
+        .alchemy-slot.filled {
+            border-style: solid;
+            border-color: #3b82f6;
+            background-color: #2d3748;
+            color: white;
+            font-weight: bold;
+            cursor: default;
+        }
+
         .slot-tier-1:nth-child(1) { grid-column: 1 / 2; grid-row: 1 / 2; }
         .slot-tier-1:nth-child(2) { grid-column: 3 / 4; grid-row: 1 / 2; }
         .slot-tier-1:nth-child(3) { grid-column: 5 / 6; grid-row: 1 / 2; }
@@ -226,11 +586,34 @@
         .slot-tier-2:nth-child(2) { grid-column: 2 / 3; grid-row: 1 / 2; }
         .slot-tier-2:nth-child(3) { grid-column: 4 / 5; grid-row: 1 / 2; }
         .slot-tier-2:nth-child(4) { grid-column: 5 / 6; grid-row: 1 / 2; }
-        .alchemy-output { grid-column: 3 / 4; grid-row: 3 / 4; border-color: #16a34a; cursor: default; }
-        .alchemy-output:hover { border-color: #16a34a; }
-        .alchemy-connector { position: absolute; top: 50%; left: 50%; width: 100%; height: 100%; z-index: -1; }
+
+        .alchemy-output {
+            grid-column: 3 / 4;
+            grid-row: 3 / 4;
+            border-color: #16a34a;
+            cursor: default;
+        }
+        .alchemy-output:hover {
+            border-color: #16a34a;
+        }
+
+        .alchemy-connector {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+        }
+
         .slot-tier-1 .alchemy-connector::after,
-        .slot-tier-2 .alchemy-connector::after { content: ''; position: absolute; background-color: #4a5568; height: 2px; }
+        .slot-tier-2 .alchemy-connector::after {
+            content: '';
+            position: absolute;
+            background-color: #4a5568;
+            height: 2px;
+        }
+
         .slot-tier-1:nth-child(1) .alchemy-connector::after { width: 200%; top: 150%; left: 50%; transform: rotate(26.5deg); transform-origin: left; }
         .slot-tier-1:nth-child(2) .alchemy-connector::after { width: 100%; top: 150%; left: 0; transform: rotate(90deg); transform-origin: top; }
         .slot-tier-1:nth-child(3) .alchemy-connector::after { width: 200%; top: 150%; right: 50%; transform: rotate(-26.5deg); transform-origin: right; }
@@ -238,100 +621,322 @@
         .slot-tier-2:nth-child(2) .alchemy-connector::after { width: 150%; top: 150%; left: 50%; transform: rotate(65deg); transform-origin: left; }
         .slot-tier-2:nth-child(3) .alchemy-connector::after { width: 150%; top: 150%; right: 50%; transform: rotate(-65deg); transform-origin: right; }
         .slot-tier-2:nth-child(4) .alchemy-connector::after { width: 120%; top: 150%; right: 50%; transform: rotate(-45deg); transform-origin: right; }
-        .ingredient-picker { background-color: #111827; border: 1px solid #374151; border-radius: 0.5rem; padding: 1rem; }
-        .ingredient-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.5rem; max-height: 200px; overflow-y: auto; }
-        .ingredient-item { background-color: #1f2937; border: 1px solid #374151; color: white; }
 
-        /* --- Casino Slots --- */
+        .ingredient-picker {
+            background-color: #111827;
+            border: 1px solid #374151;
+            border-radius: 0.5rem;
+            padding: 1rem;
+        }
+
+        .ingredient-picker-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            gap: 0.5rem;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .ingredient-item {
+            background-color: #1f2937;
+            border: 1px solid #374151;
+            color: white;
+        }
+
+        /* =====================================================================
+           SECTION 8: ARCANE CASINO — SLOTS & ROULETTE
+           ===================================================================== */
+        /* Fixed 128px height matches SLOT_SYMBOL_HEIGHT in casino.js regardless of root font-size */
         .slot-reel-window {
-            height: 8rem; width: 6rem; overflow: hidden; background-color: rgba(0, 0, 0, 0.3);
-            border-radius: 0.5rem; border: 2px solid rgba(255, 255, 255, 0.1);
-            box-shadow: inset 0 2px 6px rgba(0,0,0,0.5);
+            height: 128px;
+            width: 96px;
+            overflow: hidden;
+            background-color: rgba(0, 0, 0, 0.3);
+            border-radius: 0.5rem;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
         }
-        .reel-strip { display: flex; flex-direction: column; transition: transform 1.5s cubic-bezier(0.25, 1, 0.5, 1); }
-        .reel-strip.spinning { transition: none; animation: reelSpin 0.15s linear infinite; }
-        .reel-symbol { height: 8rem; width: 6rem; font-size: 6rem; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: white; text-shadow: 0 0 5px rgba(0,0,0,0.7); }
-        @keyframes reelSpin { from { transform: translateY(-2048px); } to { transform: translateY(-4096px); } }
 
-        /* --- Casino Roulette --- */
-        .roulette-container { width: 100%; max-width: 600px; }
-        .roulette-table { display: grid; grid-template-columns: repeat(13, 1fr); grid-template-rows: repeat(5, auto); gap: 2px; background-color: #064e3b; }
-        .roulette-cell {
-            display: flex; flex-direction: column; align-items: center; justify-content: center;
-            padding: 8px 4px; font-size: 1rem; font-weight: bold; color: white;
-            min-height: 40px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.2);
-            cursor: pointer; transition: all 0.1s ease; position: relative;
+        .reel-strip {
+            display: flex;
+            flex-direction: column;
+            transition: transform 1.5s cubic-bezier(0.25, 1, 0.5, 1);
         }
-        .roulette-cell:not(.spinning):not(.disabled):hover { transform: scale(1.05); background-color: rgba(255, 255, 255, 0.2); }
-        .roulette-cell.disabled { cursor: not-allowed; opacity: 0.7; }
-        .roulette-cell .bet-chip-count { position: absolute; top: 2px; right: 4px; font-size: 0.75rem; color: #fcd34d; font-weight: bold; text-shadow: 0 0 3px black; }
+
+        .reel-strip.spinning {
+            transition: none;
+            animation: reelSpin 0.15s linear infinite;
+        }
+
+        .reel-symbol {
+            height: 128px;
+            width: 96px;
+            font-size: 4.5rem;
+            line-height: 128px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            color: white;
+            text-shadow: 0 0 5px rgba(0, 0, 0, 0.7);
+        }
+
+        @keyframes reelSpin {
+            from { transform: translateY(-2048px); }
+            to { transform: translateY(-4096px); }
+        }
+
+        /* Roulette Table (7 rows to match _buildRouletteTable in rendering.js) */
+        .roulette-container {
+            width: 100%;
+            max-width: 600px;
+        }
+
+        .roulette-table {
+            display: grid;
+            grid-template-columns: repeat(13, 1fr);
+            grid-template-rows: repeat(7, auto);
+            gap: 2px;
+            background-color: #064e3b;
+        }
+
+        .roulette-cell {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 4px;
+            font-size: 1rem;
+            font-weight: bold;
+            color: white;
+            min-height: 40px;
+            border-radius: 4px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            cursor: pointer;
+            transition: all 0.1s ease;
+            position: relative;
+        }
+
+        .roulette-cell:not(.spinning):not(.disabled):hover {
+            transform: scale(1.05);
+            background-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .roulette-cell.disabled {
+            cursor: not-allowed;
+            opacity: 0.7;
+        }
+
+        .roulette-cell .bet-chip-count {
+            position: absolute;
+            top: 2px;
+            right: 4px;
+            font-size: 0.75rem;
+            color: #fcd34d;
+            font-weight: bold;
+            text-shadow: 0 0 3px black;
+        }
+
         .roulette-cell.green { background-color: #15803d; }
         .roulette-cell.red { background-color: #dc2626; }
         .roulette-cell.black { background-color: #171717; }
         .roulette-cell.outside { background-color: #047857; }
-        #roulette-result-display { font-size: 3rem; font-weight: bold; padding: 1rem; border-radius: 50%; width: 80px; height: 80px; display: flex; align-items: center; justify-content: center; margin: 0.5rem auto; border: 4px solid #a16207; background-color: #111827; }
-        
-        /* --- Animation & Glow --- */
-        @keyframes slow-glow {
-          0%, 100% { text-shadow: 0 0 15px rgba(224, 242, 254, 0.5), 0 0 5px rgba(147, 197, 253, 0.3); }
-          50% { text-shadow: 0 0 25px rgba(147, 197, 253, 0.8), 0 0 10px rgba(147, 197, 253, 0.5); }
+
+        /* Spin & Winner highlights toggled by casino.js */
+        .roulette-cell.spin-active {
+            outline: 2px solid #fde047;
+            box-shadow: 0 0 12px rgba(253, 224, 71, 0.85), inset 0 0 10px rgba(253, 224, 71, 0.5);
+            transform: scale(1.06);
+            z-index: 5;
         }
-        h1, h2, h3, .title-glow { animation: slow-glow 4s ease-in-out infinite; }
-        
-        .decorative-divider { height: 2px; background: linear-gradient(to right, transparent, rgba(147, 197, 253, 0.6), transparent); position: relative; margin: 2rem 0; }
-        .decorative-divider::before { content: '❄'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--bg-main); color: #93c5fd; padding: 0 0.75rem; font-size: 1.5rem; line-height: 1; }
-        #start-screen { box-shadow: 0 0 30px rgba(147, 197, 253, 0.2), inset 0 0 15px rgba(147, 197, 253, 0.1); border-color: #38bdf8; }
+
+        .roulette-cell.winner {
+            outline: 3px solid #facc15;
+            box-shadow: 0 0 18px rgba(250, 204, 21, 0.95), inset 0 0 12px rgba(254, 240, 138, 0.6);
+            z-index: 6;
+        }
+
+        #roulette-result-display {
+            font-size: 3rem;
+            font-weight: bold;
+            padding: 1rem;
+            border-radius: 50%;
+            width: 80px;
+            height: 80px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0.5rem auto;
+            border: 4px solid #a16207;
+            background-color: #111827;
+        }
+
+        /* =====================================================================
+           SECTION 9: COMBAT VFX & UI TRANSITION ANIMATIONS
+           ===================================================================== */
+        /* Smooth Resource Bars & Tactile Button Press */
+        #player-hp-bar,
+        #player-mp-bar,
+        #player-xp-bar {
+            transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .btn:active:not(:disabled) {
+            transform: translateY(1px) scale(0.97);
+        }
+
+        /* Screen & Combat Log Entry Transitions */
+        @keyframes cocViewEnter {
+            from { opacity: 0; transform: translateY(8px) scale(0.99); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .coc-view-enter {
+            animation: cocViewEnter 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+
+        @keyframes cocLogSlideIn {
+            from { opacity: 0; transform: translateX(-8px); }
+            to   { opacity: 1; transform: translateX(0); }
+        }
+        .coc-log-entry {
+            animation: cocLogSlideIn 0.22s ease-out both;
+        }
+
+        /* Ambient Entity Idle Breathing & Boss Aura */
+        @keyframes cocEntityIdle {
+            0%, 100% { transform: translateY(0) scale(1); }
+            50%      { transform: translateY(-2.5px) scale(1.04); }
+        }
+        .coc-entity-idle {
+            display: inline-block;
+            animation: cocEntityIdle 2.4s ease-in-out infinite;
+            will-change: transform;
+        }
+
+        @keyframes cocBossAura {
+            0%, 100% { box-shadow: inset 0 0 10px rgba(239, 68, 68, 0.55), 0 0 8px rgba(220, 38, 38, 0.45); }
+            50%      { box-shadow: inset 0 0 18px rgba(250, 204, 21, 0.75), 0 0 14px rgba(239, 68, 68, 0.75); }
+        }
+        .grid-cell.coc-boss-aura {
+            animation: cocBossAura 2.2s ease-in-out infinite;
+            border-color: rgba(250, 204, 21, 0.75);
+        }
+
+        /* Hit Shake, Grid Micro-Shake & Level-Up Flash */
+        @keyframes cocHitShake {
+            0%   { transform: translate(0, 0); }
+            20%  { transform: translate(-5px, -2px); }
+            45%  { transform: translate(5px, 2px); }
+            70%  { transform: translate(-3px, 1px); }
+            100% { transform: translate(0, 0); }
+        }
+        .coc-hit-shake {
+            animation: cocHitShake 0.28s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+        }
+
+        @keyframes cocGridShake {
+            0%   { transform: translate(0, 0); }
+            20%  { transform: translate(-6px, 3px); }
+            40%  { transform: translate(6px, -3px); }
+            60%  { transform: translate(-4px, -2px); }
+            80%  { transform: translate(4px, 2px); }
+            100% { transform: translate(0, 0); }
+        }
+        .coc-grid-shake {
+            animation: cocGridShake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+        }
+
+        @keyframes cocLevelUpGlow {
+            0%   { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.85); }
+            50%  { box-shadow: 0 0 28px 6px rgba(250, 204, 21, 0.55), inset 0 0 18px rgba(250, 204, 21, 0.35); }
+            100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0); }
+        }
+        .coc-levelup-flash {
+            animation: cocLevelUpGlow 1.1s ease-out both;
+        }
+
+        /* Respect user OS Reduced-Motion setting */
+        @media (prefers-reduced-motion: reduce) {
+            .coc-entity-idle,
+            .coc-view-enter,
+            .coc-log-entry,
+            .coc-boss-aura {
+                animation: none !important;
+            }
+        }
     </style>
 </head>
 <body>
 
+    <!-- =================================================================== -->
+    <!-- MENU WRAPPER: Start Screen, Character Creation, Legacy Migration    -->
+    <!-- =================================================================== -->
     <div id="menu-wrapper">
+
+        <!-- 1. Start Screen -->
         <div id="start-screen" class="w-full max-w-3xl p-8 bg-gradient-to-br from-slate-900 via-gray-900 to-blue-950 rounded-lg shadow-2xl border-2 text-center">
             <h1 class="font-medieval text-6xl text-white mb-2 title-glow">Chronicles of Cocytus</h1>
             <p class="font-medieval text-xl text-blue-200 mb-8 italic">"The Frigid Land Awaits"</p>
+
             <div class="decorative-divider"></div>
+
             <div class="space-y-6">
+                <!-- Pre-Auth Controls -->
                 <div id="auth-buttons" class="space-y-4">
-                    <button id="google-signin-btn" class="btn btn-primary text-2xl px-8 py-4 w-full md:w-auto">
+                    <button type="button" id="google-signin-btn" class="btn btn-primary text-2xl px-8 py-4 w-full md:w-auto">
                         <div class="flex items-center justify-center">
-                            <svg class="w-6 h-6 mr-3" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C12.955 4 4 12.955 4 24s8.955 20 20 20s20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"></path><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C16.318 4 9.656 8.337 6.306 14.691z"></path><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.222 0-9.618-3.499-11.181-8.234l-6.573 4.817C9.042 39.52 15.935 44 24 44z"></path><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C44.272 36.845 48 30.825 48 24c0-1.341-.138-2.65-.389-3.917z"></path></svg>
+                            <svg class="w-6 h-6 mr-3" viewBox="0 0 48 48" aria-hidden="true">
+                                <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C12.955 4 4 12.955 4 24s8.955 20 20 20s20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"></path>
+                                <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4C16.318 4 9.656 8.337 6.306 14.691z"></path>
+                                <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.222 0-9.618-3.499-11.181-8.234l-6.573 4.817C9.042 39.52 15.935 44 24 44z"></path>
+                                <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C44.272 36.845 48 30.825 48 24c0-1.341-.138-2.65-.389-3.917z"></path>
+                            </svg>
                             Sign in with Google
                         </div>
                     </button>
-                    <button id="anonymous-signin-btn" class="btn btn-primary text-xl px-8 py-3 w-full md:w-auto">Play as Guest</button>
+                    <button type="button" id="anonymous-signin-btn" class="btn btn-primary text-xl px-8 py-3 w-full md:w-auto">Play as Guest</button>
                 </div>
+
+                <!-- Post-Auth Controls -->
                 <div id="post-auth-section" class="space-y-6">
                     <div class="space-y-4">
-                         <button id="start-game-btn" class="btn btn-primary text-2xl px-8 py-4 w-full md:w-auto">⚔️ New Game ⚔️</button>
-                         <button id="load-game-btn" class="btn btn-primary text-2xl px-8 py-4 w-full md:w-auto">📜 Load Game 📜</button>
+                        <button type="button" id="start-game-btn" class="btn btn-primary text-2xl px-8 py-4 w-full md:w-auto">⚔️ New Game ⚔️</button>
+                        <button type="button" id="load-game-btn" class="btn btn-primary text-2xl px-8 py-4 w-full md:w-auto">📜 Load Game 📜</button>
                     </div>
                     <div class="text-center pt-4">
                         <p id="user-display" class="text-gray-300 mb-2"></p>
-                        <button id="sign-out-btn" class="btn btn-action text-lg px-6 py-2">Sign Out</button>
+                        <button type="button" id="sign-out-btn" class="btn btn-action text-lg px-6 py-2">Sign Out</button>
                     </div>
                 </div>
+
+                <!-- Meta Screens -->
                 <div class="flex justify-center items-center flex-wrap gap-4 pt-6 border-t-2 border-slate-700/50">
-                    <button id="changelog-btn" class="btn btn-secondary">Changelog</button>
-                    <button id="graveyard-btn" class="btn btn-secondary">Graveyard</button>
+                    <button type="button" id="changelog-btn" class="btn btn-secondary">Changelog</button>
+                    <button type="button" id="graveyard-btn" class="btn btn-secondary">Graveyard</button>
                 </div>
+
+                <!-- Save Import & Tutorial Toggle -->
                 <div class="space-y-4 pt-6 border-t-2 border-slate-700/50">
                     <div class="flex items-center justify-center space-x-2">
                         <input type="text" id="import-save-input" placeholder="Paste Save Key..." class="font-sans bg-gray-800 border border-gray-600 rounded-lg px-4 py-2 text-lg focus:outline-none focus:ring-2 focus:ring-yellow-400 w-64">
-                        <button id="import-save-btn" class="btn btn-secondary text-lg">Import</button>
+                        <button type="button" id="import-save-btn" class="btn btn-secondary text-lg">Import</button>
                     </div>
                     <div class="flex justify-center items-center space-x-2 text-gray-400">
                         <input type="checkbox" id="tutorial-toggle" class="form-checkbox h-5 w-5 rounded bg-gray-700 border-gray-600 text-yellow-400 focus:ring-yellow-500" checked>
-                        <label for="tutorial-toggle" class="font-sans">Enable Tutorial</label>
+                        <label for="tutorial-toggle" class="font-sans cursor-pointer">Enable Tutorial</label>
                     </div>
                 </div>
             </div>
         </div>
-        
+
+        <!-- 2. Shared Sub-Screen Container (Load Menu, Changelog, Graveyard) -->
         <div id="changelog-screen" class="w-full max-w-2xl p-6 bg-slate-900 rounded-lg shadow-lg hidden"></div>
 
+        <!-- 3. Character Creation Flow (5 Steps) -->
         <div id="character-creation-screen" class="w-full max-w-4xl p-6 bg-slate-900 rounded-lg shadow-lg hidden">
             <h2 class="font-medieval text-4xl mb-6 text-center text-yellow-400">Create Your Hero</h2>
-            
+
+            <!-- Step 1: Difficulty -->
             <div id="creation-step-0">
                 <h3 class="text-xl font-bold mb-4 text-center">Step 1 of 5: Choose Your Difficulty</h3>
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-center">
@@ -341,19 +946,22 @@
                     </div>
                     <div id="difficulty-medium" class="p-4 bg-slate-800 rounded-lg border-2 border-transparent hover:border-yellow-400 cursor-pointer">
                         <h4 class="font-bold text-2xl text-yellow-400">Medium is Premium</h4>
-                        <p class="text-sm text-gray-400 mt-2">When you die, you wake up at the inn but lose half your gold and items.</p>
+                        <p class="text-sm text-gray-400 mt-2">When you die, you wake up at the inn, losing half your gold.</p>
                     </div>
                     <div id="difficulty-hardcore" class="p-4 bg-slate-800 rounded-lg border-2 border-transparent hover:border-red-400 cursor-pointer">
                         <h4 class="font-bold text-2xl text-red-400">Hardcore Savages</h4>
                         <p class="text-sm text-gray-400 mt-2">Death is permanent. Save file deleted on death.</p>
                     </div>
                 </div>
-                <div class="mt-8 flex justify-center"><button id="creation-back-to-start-btn" class="btn btn-action">Back to Menu</button></div>
+                <div class="mt-8 flex justify-center">
+                    <button type="button" id="creation-back-to-start-btn" class="btn btn-action">Back to Menu</button>
+                </div>
             </div>
 
+            <!-- Step 2: Name & Gender -->
             <div id="creation-step-1" class="hidden">
-                 <h3 class="text-xl font-bold mb-4 text-center">Step 2 of 5: Name & Gender</h3>
-                 <div class="max-w-md mx-auto space-y-6">
+                <h3 class="text-xl font-bold mb-4 text-center">Step 2 of 5: Name &amp; Gender</h3>
+                <div class="max-w-md mx-auto space-y-6">
                     <div>
                         <label for="new-char-name" class="block text-lg font-bold mb-2">Name</label>
                         <input type="text" id="new-char-name" class="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-2 text-lg focus:outline-none focus:ring-2 focus:ring-yellow-400">
@@ -361,21 +969,22 @@
                     <div>
                         <h3 id="gender-label" class="text-lg font-bold mb-2">Gender</h3>
                         <div id="gender-selection" class="flex gap-4">
-                            <button data-gender="Male" class="btn btn-primary flex-1">Male</button>
-                            <button data-gender="Female" class="btn btn-primary flex-1">Female</button>
-                            <button data-gender="Neutral" class="btn btn-primary flex-1">Neutral</button>
+                            <button type="button" data-gender="Male" class="btn btn-primary flex-1">Male</button>
+                            <button type="button" data-gender="Female" class="btn btn-primary flex-1">Female</button>
+                            <button type="button" data-gender="Neutral" class="btn btn-primary flex-1">Neutral</button>
                         </div>
                     </div>
-                 </div>
-                 <div class="mt-8 flex justify-center gap-4">
-                    <button id="back-to-step-0-btn" class="btn btn-action">Back</button>
-                    <button id="to-step-2-btn" class="btn btn-primary">Next: Choose Race</button>
-                 </div>
+                </div>
+                <div class="mt-8 flex justify-center gap-4">
+                    <button type="button" id="back-to-step-0-btn" class="btn btn-action">Back</button>
+                    <button type="button" id="to-step-2-btn" class="btn btn-primary">Next: Choose Race</button>
+                </div>
             </div>
 
+            <!-- Step 3: Race & Elemental Affinity -->
             <div id="creation-step-2" class="hidden">
                 <h3 id="race-label" class="text-lg font-bold mb-2 text-center">Step 3 of 5: Choose Your Race</h3>
-                 <div class="grid grid-cols-2 gap-4">
+                <div class="grid grid-cols-2 gap-4">
                     <div id="race-selection-list" class="flex flex-col gap-2 h-[360px] overflow-y-auto inventory-scrollbar pr-2"></div>
                     <div class="flex flex-col">
                         <div id="race-details" class="bg-slate-800 p-4 rounded-lg flex-grow overflow-y-auto inventory-scrollbar mb-4">
@@ -389,13 +998,14 @@
                             <select id="elemental-affinity-select" class="font-sans w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-2 text-lg focus:outline-none focus:ring-2 focus:ring-yellow-400"></select>
                         </div>
                     </div>
-                 </div>
-                 <div class="mt-8 flex justify-center gap-4">
-                    <button id="back-to-step-1-btn" class="btn btn-action">Back</button>
-                    <button id="to-step-3-btn" class="btn btn-primary">Next: Choose Class</button>
+                </div>
+                <div class="mt-8 flex justify-center gap-4">
+                    <button type="button" id="back-to-step-1-btn" class="btn btn-action">Back</button>
+                    <button type="button" id="to-step-3-btn" class="btn btn-primary">Next: Choose Class</button>
                 </div>
             </div>
 
+            <!-- Step 4: Class -->
             <div id="creation-step-3" class="hidden">
                 <h3 id="class-label" class="text-lg font-bold mb-2 text-center">Step 4 of 5: Choose Your Class</h3>
                 <div class="grid grid-cols-2 gap-4">
@@ -408,11 +1018,12 @@
                     </div>
                 </div>
                 <div class="mt-8 flex justify-center gap-4">
-                    <button id="back-to-step-2-btn" class="btn btn-action">Back</button>
-                    <button id="to-step-4-btn" class="btn btn-primary">Next: Choose Background</button>
+                    <button type="button" id="back-to-step-2-btn" class="btn btn-action">Back</button>
+                    <button type="button" id="to-step-4-btn" class="btn btn-primary">Next: Choose Background</button>
                 </div>
             </div>
 
+            <!-- Step 5: Background -->
             <div id="creation-step-4" class="hidden">
                 <h3 id="background-label" class="text-lg font-bold mb-2 text-center">Step 5 of 5: Choose Your Background</h3>
                 <div class="grid grid-cols-2 gap-4">
@@ -424,18 +1035,21 @@
                     </div>
                 </div>
                 <div class="mt-8 flex justify-center gap-4">
-                    <button id="back-to-step-3-btn" class="btn btn-action">Back</button>
-                    <button id="finalize-creation-btn" class="btn btn-primary">Finalize Creation</button>
+                    <button type="button" id="back-to-step-3-btn" class="btn btn-action">Back</button>
+                    <button type="button" id="finalize-creation-btn" class="btn btn-primary">Finalize Creation</button>
                 </div>
             </div>
         </div>
 
+        <!-- 4. Legacy Save Migration: Race Selection -->
         <div id="old-save-race-selection-screen" class="w-full max-w-4xl p-6 bg-slate-900 rounded-lg shadow-lg hidden">
             <h2 class="font-medieval text-4xl mb-2 text-center text-yellow-400">Update Character</h2>
-            <p class="text-center text-gray-400 mb-6">Your save file is from an older version. Please select a race for <strong id="old-save-char-name"></strong> to continue.</p>
+            <p class="text-center text-gray-400 mb-6">
+                Your save file is from an older version. Please select a race for <strong id="old-save-char-name"></strong> to continue.
+            </p>
             <div class="grid grid-cols-2 gap-8">
-                 <div id="old-save-race-list" class="flex flex-col gap-2 h-72 overflow-y-auto inventory-scrollbar pr-2"></div>
-                 <div>
+                <div id="old-save-race-list" class="flex flex-col gap-2 h-72 overflow-y-auto inventory-scrollbar pr-2"></div>
+                <div>
                     <div id="old-save-race-details" class="bg-slate-800 p-4 rounded-lg h-[240px] mb-4 overflow-y-auto inventory-scrollbar">
                         <h4 id="old-save-race-name" class="font-bold text-xl text-yellow-300 mb-2">Select a Race</h4>
                         <p id="old-save-race-description" class="text-sm text-gray-400 mb-4"></p>
@@ -446,16 +1060,19 @@
                         <label id="old-save-elemental-affinity-label" for="old-save-elemental-affinity-select" class="block text-lg font-bold mb-2">Elemental Affinity</label>
                         <select id="old-save-elemental-affinity-select" class="font-sans w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-2 text-lg focus:outline-none focus:ring-2 focus:ring-yellow-400"></select>
                     </div>
-                      <div class="text-center mt-6">
-                        <button id="confirm-old-save-race-btn" class="btn btn-primary" disabled>Confirm Race</button>
+                    <div class="text-center mt-6">
+                        <button type="button" id="confirm-old-save-race-btn" class="btn btn-primary" disabled>Confirm Race</button>
                     </div>
-                 </div>
+                </div>
             </div>
         </div>
 
+        <!-- 5. Legacy Save Migration: Class & Background Selection -->
         <div id="old-save-class-background-screen" class="w-full max-w-6xl p-6 bg-slate-900 rounded-lg shadow-lg hidden">
             <h2 class="font-medieval text-4xl mb-2 text-center text-yellow-400">Update Your Hero</h2>
-            <p class="text-center text-gray-400 mb-6">Your save file is from an older version. Please select a Class and Background for <strong id="old-save-cb-char-name"></strong> to continue.</p>
+            <p class="text-center text-gray-400 mb-6">
+                Your save file is from an older version. Please select a Class and Background for <strong id="old-save-cb-char-name"></strong> to continue.
+            </p>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div>
                     <h3 id="old-save-class-label" class="text-xl font-bold mb-4 text-center">1. Choose Your Class</h3>
@@ -482,56 +1099,78 @@
                 </div>
             </div>
             <div class="mt-8 flex justify-center">
-                <button id="confirm-old-save-class-background-btn" class="btn btn-primary text-xl px-8 py-3" disabled>Confirm Choices</button>
+                <button type="button" id="confirm-old-save-class-background-btn" class="btn btn-primary text-xl px-8 py-3" disabled>Confirm Choices</button>
             </div>
         </div>
-    </div> <div id="game-wrapper">
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- GAME WRAPPER: Sidebar Stats, Main Viewport & Combat/Event Log       -->
+    <!-- =================================================================== -->
+    <div id="game-wrapper">
         <div id="game-container" class="relative w-full max-w-6xl md:h-screen md:max-h-[900px] flex flex-col md:flex-row border-2 rounded-lg shadow-2xl">
-            <button id="skip-tutorial-btn" class="hidden absolute top-2 right-2 btn btn-action z-30">Skip Tutorial</button>
-            
+
+            <button type="button" id="skip-tutorial-btn" class="hidden absolute top-2 right-2 btn btn-action z-30">Skip Tutorial</button>
+
+            <!-- Left Sidebar: Character Summary, Equipment & Quick Actions -->
             <aside class="w-full md:w-1/4 bg-slate-800 rounded-l-lg flex flex-col">
                 <section id="stats-view" class="p-6 flex-grow overflow-y-auto inventory-scrollbar">
-                      <div id="stats-screen-tutorial-target">
+                    <div id="stats-screen-tutorial-target">
                         <h2 id="player-name" class="font-medieval text-2xl text-center mb-1">Player Name</h2>
                         <p id="player-details" class="text-center text-sm text-gray-400 mb-4">Gender | Race</p>
-                      </div>
-                      <div class="grid grid-cols-2 gap-2 text-center mb-4">
-                          <div>
-                             <p class="font-bold text-lg" id="player-level">1</p>
-                             <p class="text-xs text-gray-400">Level</p>
-                          </div>
-                          <div>
-                             <p class="font-bold text-lg" id="player-gold">100</p>
-                             <p class="text-xs text-gray-400">Gold</p>
-                          </div>
-                      </div>
-                      <div id="vitals-tutorial-target">
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 text-center mb-4">
+                        <div>
+                            <p class="font-bold text-lg" id="player-level">1</p>
+                            <p class="text-xs text-gray-400">Level</p>
+                        </div>
+                        <div>
+                            <p class="font-bold text-lg" id="player-gold">100</p>
+                            <p class="text-xs text-gray-400">Gold</p>
+                        </div>
+                    </div>
+
+                    <!-- Vitals Bars -->
+                    <div id="vitals-tutorial-target">
                         <div class="mb-2">
                             <p class="text-xs text-gray-400 flex justify-between"><span>HP</span><span id="player-hp-text">50 / 50</span></p>
-                            <div class="w-full bg-gray-600 rounded-full h-2.5"><div id="player-hp-bar" class="bg-red-600 h-2.5 rounded-full" style="width: 100%"></div></div>
+                            <div class="w-full bg-gray-600 rounded-full h-2.5">
+                                <div id="player-hp-bar" class="bg-red-600 h-2.5 rounded-full" style="width: 100%"></div>
+                            </div>
                         </div>
                         <div class="mb-2">
                             <p class="text-xs text-gray-400 flex justify-between"><span>MP</span><span id="player-mp-text">50 / 50</span></p>
-                            <div class="w-full bg-gray-600 rounded-full h-2.5"><div id="player-mp-bar" class="bg-blue-600 h-2.5 rounded-full" style="width: 100%"></div></div>
+                            <div class="w-full bg-gray-600 rounded-full h-2.5">
+                                <div id="player-mp-bar" class="bg-blue-600 h-2.5 rounded-full" style="width: 100%"></div>
+                            </div>
                         </div>
                         <div class="mb-4">
                             <p class="text-xs text-gray-400 flex justify-between"><span>XP</span><span id="player-xp-text">0 / 100</span></p>
-                            <div class="w-full bg-gray-600 rounded-full h-2.5"><div id="player-xp-bar" class="bg-yellow-400 h-2.5 rounded-full" style="width: 0%"></div></div>
+                            <div class="w-full bg-gray-600 rounded-full h-2.5">
+                                <div id="player-xp-bar" class="bg-yellow-400 h-2.5 rounded-full" style="width: 0%"></div>
+                            </div>
                         </div>
-                      </div>
-                      <hr class="border-gray-600 my-4">
-                      <div id="equipment-tutorial-target">
-                          <h3 class="font-bold text-lg mb-2 text-yellow-300">Equipment</h3>
-                          <div class="space-y-2 text-sm">
-                             <p><strong>Weapon:</strong> <span id="equipped-weapon"></span></p>
-                             <p><strong>Catalyst:</strong> <span id="equipped-catalyst"></span></p>
-                             <p><strong>Armor:</strong> <span id="equipped-armor"></span></p>
-                             <p><strong>Shield:</strong> <span id="equipped-shield"></span></p>
-                             <p><strong>Lure:</strong> <span id="equipped-lure"></span></p>
-                          </div>
-                      </div>
-                      <hr class="border-gray-600 my-4">
-                        <div id="quests-tutorial-target">
+                    </div>
+
+                    <hr class="border-gray-600 my-4">
+
+                    <!-- Equipped Gear -->
+                    <div id="equipment-tutorial-target">
+                        <h3 class="font-bold text-lg mb-2 text-yellow-300">Equipment</h3>
+                        <div class="space-y-2 text-sm">
+                            <p><strong>Weapon:</strong> <span id="equipped-weapon"></span></p>
+                            <p><strong>Catalyst:</strong> <span id="equipped-catalyst"></span></p>
+                            <p><strong>Armor:</strong> <span id="equipped-armor"></span></p>
+                            <p><strong>Shield:</strong> <span id="equipped-shield"></span></p>
+                            <p><strong>Lure:</strong> <span id="equipped-lure"></span></p>
+                        </div>
+                    </div>
+
+                    <hr class="border-gray-600 my-4">
+
+                    <!-- Active Quests -->
+                    <div id="quests-tutorial-target">
                         <h3 class="font-bold text-lg mb-2 text-yellow-300">Quests</h3>
                         <div class="space-y-2 text-sm">
                             <p id="quest-tracker" class="text-amber-300"></p>
@@ -539,58 +1178,74 @@
                         </div>
                     </div>
                 </section>
+
+                <!-- Sidebar Footer Navigation -->
                 <div id="inv-char-buttons-tutorial-target" class="px-6 pb-6 pt-4 border-t border-gray-600 flex flex-col gap-2">
-                      <button id="inventory-btn" onclick="gameState.currentView !== 'inventory' ? renderInventory() : returnFromInventory()" class="btn btn-primary w-full">Inventory</button>
-                      <button id="character-sheet-btn" onclick="gameState.currentView !== 'character_sheet' ? renderCharacterSheet() : returnFromInventory()" class="btn btn-primary w-full">Character</button>
+                    <button type="button" id="inventory-btn" onclick="gameState.currentView !== 'inventory' ? renderInventory() : returnFromInventory()" class="btn btn-primary w-full">Inventory</button>
+                    <button type="button" id="character-sheet-btn" onclick="gameState.currentView !== 'character_sheet' ? renderCharacterSheet() : returnFromInventory()" class="btn btn-primary w-full">Character</button>
                 </div>
             </aside>
-            
+
+            <!-- Right Main Area: Persistent Top Controls, Dynamic View & Game Log -->
             <main class="w-full md:w-3/4 flex flex-col p-4">
                 <div id="persistent-buttons" class="flex justify-end gap-4 z-20 mb-2">
-                    <button onclick="renderSettingsMenu(gameState.currentView)" class="btn btn-primary !p-2 !rounded-full w-10 h-10 !border-2 flex items-center justify-center" aria-label="Settings" title="Settings">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                    <button type="button" onclick="renderSettingsMenu(gameState.currentView)" class="btn btn-primary !p-2 !rounded-full w-10 h-10 !border-2 flex items-center justify-center" aria-label="Settings" title="Settings">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="3"></circle>
+                            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                        </svg>
                     </button>
-                    <button onclick="exitGame()" class="btn btn-action !p-2 !rounded-full w-10 h-10 !border-2 text-xl leading-none flex items-center justify-center" aria-label="Leave Game" title="Leave Game">
+                    <button type="button" onclick="exitGame()" class="btn btn-action !p-2 !rounded-full w-10 h-10 !border-2 text-xl leading-none flex items-center justify-center" aria-label="Leave Game" title="Leave Game">
                         &times;
                     </button>
                 </div>
-                
-                <div id="main-view" class="bg-slate-900/50 rounded-lg flex-grow flex items-center justify-center p-6 min-h-[300px] md:min-h-0 overflow-y-auto inventory-scrollbar">
-                    </div>
+
+                <!-- Dynamic Game Viewport -->
+                <div id="main-view" class="bg-slate-900/50 rounded-lg flex-grow flex items-center justify-center p-6 min-h-[300px] md:min-h-0 overflow-y-auto inventory-scrollbar"></div>
+
+                <!-- Scrollable Event & Combat Log -->
                 <div id="game-log-container" class="h-48 mt-4 bg-black/30 p-4 rounded-lg flex flex-col flex-shrink-0">
-                    <div id="game-log" class="flex-grow overflow-y-auto flex flex-col-reverse"></div>
+                    <div id="game-log" class="flex-grow overflow-y-auto inventory-scrollbar pr-1"></div>
                 </div>
             </main>
         </div>
-    </div> 
+    </div>
 
-    <div id="tooltip" class="hidden fixed p-3 rounded-lg text-sm shadow-xl w-64 z-50 pointer-events-none bg-slate-900 border border-slate-700"></div>
+    <!-- =================================================================== -->
+    <!-- FLOATING OVERLAYS: Tooltips, Popups, Tutorial, Mirror & Debug Panel -->
+    <!-- =================================================================== -->
+    <div id="tooltip" class="p-3 rounded-lg text-sm shadow-xl w-64 border"></div>
+    <!-- Legacy container kept for backward compatibility if referenced by external scripts -->
     <div id="enemy-info-display" class="hidden fixed bg-slate-800/80 p-2 rounded-lg text-sm border border-slate-600 z-10"></div>
     <div id="betty-encounter-popup" class="hidden fixed bottom-5 right-5 bg-slate-800 border-2 border-purple-400 p-4 rounded-lg shadow-2xl max-w-sm cursor-pointer z-20"></div>
+
+    <!-- Tutorial Overlay Box -->
     <div id="tutorial-box" class="hidden fixed bg-slate-800/95 backdrop-blur-sm text-blue-100 p-4 rounded-lg shadow-2xl max-w-xs z-50 transition-all duration-300 border-2 border-blue-400">
-        <button id="tutorial-hide-btn" onclick="document.getElementById('tutorial-box').classList.add('hidden')" class="absolute top-1 right-1 btn btn-action !p-0 !w-5 !h-5 !rounded-full !text-sm !leading-none flex items-center justify-center !border-b-2" title="Hide this tip" aria-label="Hide this tip">&times;</button>
+        <button type="button" id="tutorial-hide-btn" onclick="document.getElementById('tutorial-box').classList.add('hidden')" class="absolute top-1 right-1 btn btn-action !p-0 !w-5 !h-5 !rounded-full !text-sm !leading-none flex items-center justify-center !border-b-2" title="Hide this tip" aria-label="Hide this tip">&times;</button>
         <p id="tutorial-text" class="font-semibold"></p>
-        <button id="tutorial-next-btn" class="btn btn-primary mt-4 w-full">Next</button>
+        <button type="button" id="tutorial-next-btn" class="btn btn-primary mt-4 w-full">Next</button>
         <div id="tutorial-choice-buttons" class="mt-4 flex gap-2"></div>
     </div>
 
+    <!-- Vanity Mirror Modal -->
     <div id="mirror-modal" class="hidden fixed inset-0 bg-black/90 z-[100] flex items-center justify-center p-4">
         <div class="bg-slate-900 border-2 border-purple-500 rounded-lg p-6 max-w-sm w-full text-center shadow-[0_0_30px_rgba(168,85,247,0.3)]">
             <h3 class="font-medieval text-3xl text-purple-300 mb-4 title-glow">The Mirror</h3>
-            
+
             <div class="space-y-4 text-left">
                 <div>
-                    <label class="text-xs uppercase text-gray-500 font-bold">Name</label>
+                    <label for="mirror-name-input" class="text-xs uppercase text-gray-500 font-bold">Name</label>
                     <input type="text" id="mirror-name-input" class="w-full bg-slate-800 border border-slate-600 rounded px-2 py-1 text-white focus:border-purple-500 outline-none">
-                </div>
-                
-                <div>
-                    <label class="text-xs uppercase text-gray-500 font-bold">Icon (Emoji)</label>
-                    <input type="text" id="mirror-icon-input" class="w-full bg-slate-800 border border-slate-600 rounded px-2 py-1 text-white focus:border-purple-500 outline-none" maxlength="2">
                 </div>
 
                 <div>
-                    <label class="text-xs uppercase text-gray-500 font-bold">Tile Color</label>
+                    <label for="mirror-icon-input" class="text-xs uppercase text-gray-500 font-bold">Icon (Emoji)</label>
+                    <!-- maxlength=12 allows multi-code-unit ZWJ emojis such as 🧙‍♂️ -->
+                    <input type="text" id="mirror-icon-input" class="w-full bg-slate-800 border border-slate-600 rounded px-2 py-1 text-white focus:border-purple-500 outline-none" maxlength="12">
+                </div>
+
+                <div>
+                    <label for="mirror-color-input" class="text-xs uppercase text-gray-500 font-bold">Tile Color</label>
                     <div class="flex gap-2 items-center">
                         <input type="color" id="mirror-color-input" class="bg-transparent border-none h-8 w-8 cursor-pointer">
                         <span id="mirror-color-preview" class="font-mono text-xs">#000000</span>
@@ -599,95 +1254,119 @@
             </div>
 
             <div class="flex gap-4 justify-center mt-6">
-                <button onclick="closeMirror()" class="btn btn-secondary px-4 py-2">Cancel</button>
-                <button onclick="saveMirrorChanges()" class="btn btn-primary px-4 py-2 bg-purple-700 hover:bg-purple-600 border-purple-800">Reflect</button>
+                <button type="button" onclick="closeMirror()" class="btn btn-secondary px-4 py-2">Cancel</button>
+                <button type="button" onclick="saveMirrorChanges()" class="btn btn-primary px-4 py-2 bg-purple-700 hover:bg-purple-600 border-purple-800">Reflect</button>
             </div>
         </div>
     </div>
 
-    <div id="debug-panel" class="hidden fixed z-[150] bg-gray-900 border border-gray-600 rounded-lg shadow-2xl flex flex-col" 
+    <!-- Draggable Developer Debug Console -->
+    <div id="debug-panel" class="hidden fixed z-[150] bg-gray-900 border border-gray-600 rounded-lg shadow-2xl flex flex-col"
          style="width: 24rem; height: 66vh; top: 10%; right: 5%; resize: both; overflow: hidden; min-width: 200px; min-height: 40px;">
-        
+
         <div id="debug-header" class="bg-slate-800 p-2 border-b border-gray-600 cursor-move flex justify-between items-center select-none flex-shrink-0">
             <span class="font-bold text-xs text-yellow-500 uppercase tracking-widest font-mono">Debug Console</span>
             <div class="flex gap-3 items-center">
-                <button id="debug-minimize-btn" onclick="toggleDebugMinimize()" class="text-gray-400 hover:text-white font-mono font-bold text-lg leading-none" title="Minimize/Expand">_</button>
-                <button onclick="toggleDebug()" class="text-red-500 hover:text-red-300 font-bold text-lg leading-none" title="Close">&times;</button>
+                <button type="button" id="debug-minimize-btn" onclick="toggleDebugMinimize()" class="text-gray-400 hover:text-white font-mono font-bold text-lg leading-none" title="Minimize/Expand">_</button>
+                <button type="button" onclick="toggleDebug()" class="text-red-500 hover:text-red-300 font-bold text-lg leading-none" title="Close">&times;</button>
             </div>
         </div>
 
         <div id="debug-body" class="flex-grow flex flex-col p-4 overflow-y-auto inventory-scrollbar bg-gray-900/95 h-full relative">
-            
+
+            <!-- Quick Toggles, Item Spawner & Dungeon State -->
             <div class="mb-3 flex-shrink-0">
                 <div class="grid grid-cols-2 gap-2 mb-3">
-                    <button id="debug-log-chance-toggle" onclick="toggleLogChanceCalculations()" class="btn btn-primary text-[10px] py-1 h-8">Log Chance: OFF</button>
-                    <button id="debug-damage-log-toggle" onclick="toggleDamageLogging()" class="btn btn-primary text-[10px] py-1 h-8">Dmg Log: OFF</button>
+                    <button type="button" id="debug-log-chance-toggle" onclick="toggleLogChanceCalculations()" class="btn btn-primary text-[10px] py-1 h-8">Log Chance: OFF</button>
+                    <button type="button" id="debug-damage-log-toggle" onclick="toggleDamageLogging()" class="btn btn-primary text-[10px] py-1 h-8">Dmg Log: OFF</button>
                 </div>
 
                 <h4 class="font-bold mb-1 text-xs text-gray-400 uppercase">Add Item</h4>
                 <div class="flex gap-2">
                     <select id="debug-item-select" class="flex-grow bg-gray-800 text-white text-xs border border-gray-600 rounded px-2 py-1 focus:outline-none focus:border-yellow-500"></select>
-                    <button onclick="debugAddItem()" class="btn btn-primary text-xs py-1 px-3">Add</button>
+                    <button type="button" onclick="debugAddItem()" class="btn btn-primary text-xs py-1 px-3">Add</button>
+                </div>
+
+                <div class="mt-4 border-t border-gray-700 pt-2 flex gap-2">
+                    <button type="button" onclick="unlockAllTrainingMonsters()" class="btn bg-purple-600 hover:bg-purple-500 text-xs px-2 py-1">Unlock All Monsters</button>
+                </div>
+
+                <div class="mt-4 border-t border-gray-700 pt-2">
+                    <div class="flex justify-between items-center mb-1">
+                        <h4 class="font-bold text-xs text-red-400 uppercase">Dungeon State</h4>
+                        <button type="button" onclick="updateDebugBossOrder()" class="btn bg-gray-700 hover:bg-gray-600 text-[10px] py-0.5 px-2">Refresh</button>
+                    </div>
+                    <div id="debug-boss-order" class="bg-gray-950 p-2 rounded text-[10px] text-orange-400 font-mono border border-gray-800 min-h-[40px]">
+                        Not inside a randomized dungeon.
+                    </div>
                 </div>
             </div>
 
+            <!-- Live Stat Editor & JSON Dump -->
             <div class="flex-grow overflow-y-auto text-xs pr-2 inventory-scrollbar border-t border-gray-700 pt-2">
                 <div class="mb-4">
                     <h4 class="font-bold mb-2 text-yellow-300">Modify Stats</h4>
                     <div class="space-y-4">
-                        
+
+                        <!-- General Stats -->
                         <div>
                             <h5 class="font-semibold text-blue-300 mb-1 border-b border-gray-700/50 pb-1">General</h5>
                             <div class="grid grid-cols-2 gap-x-2 gap-y-2 items-center">
                                 <label for="debug-level" class="text-gray-400 text-right">Level:</label>
                                 <input type="number" id="debug-level" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-xp" class="text-gray-400 text-right">XP:</label>
                                 <input type="number" id="debug-xp" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-gold" class="text-gray-400 text-right">Gold:</label>
                                 <input type="number" id="debug-gold" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-statPoints" class="text-gray-400 text-right">Stat Pts:</label>
                                 <input type="number" id="debug-statPoints" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-xpMultiplier" class="text-gray-400 text-right">XP Mult:</label>
                                 <input type="number" id="debug-xpMultiplier" step="0.1" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
                             </div>
                         </div>
 
+                        <!-- Vitals (wired to populateDebugStatInputs & debugUpdateVariables in ui_helpers.js) -->
+                        <div>
+                            <h5 class="font-semibold text-red-300 mb-1 border-b border-gray-700/50 pb-1">Vitals</h5>
+                            <div class="grid grid-cols-2 gap-x-2 gap-y-2 items-center">
+                                <label for="debug-hp" class="text-gray-400 text-right">HP:</label>
+                                <input type="number" id="debug-hp" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
+
+                                <label for="debug-mp" class="text-gray-400 text-right">MP:</label>
+                                <input type="number" id="debug-mp" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
+                            </div>
+                        </div>
+
+                        <!-- Base Attributes -->
                         <div>
                             <h5 class="font-semibold text-green-300 mb-1 border-b border-gray-700/50 pb-1">Base Attributes</h5>
                             <div class="grid grid-cols-2 gap-x-2 gap-y-2 items-center">
                                 <label for="debug-vigor" class="text-gray-400 text-right">Vigor:</label>
                                 <input type="number" id="debug-vigor" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-focus" class="text-gray-400 text-right">Focus:</label>
                                 <input type="number" id="debug-focus" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-stamina" class="text-gray-400 text-right">Stamina:</label>
                                 <input type="number" id="debug-stamina" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-strength" class="text-gray-400 text-right">Strength:</label>
                                 <input type="number" id="debug-strength" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-intelligence" class="text-gray-400 text-right">Intel:</label>
                                 <input type="number" id="debug-intelligence" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
-                                
+
                                 <label for="debug-luck" class="text-gray-400 text-right">Luck:</label>
                                 <input type="number" id="debug-luck" class="bg-gray-800 text-white border border-gray-600 rounded px-1 w-full focus:border-yellow-500 outline-none">
                             </div>
                         </div>
-
-                        <div>
-                            <h5 class="font-semibold text-purple-300 mb-1 border-b border-gray-700/50 pb-1">Derived Bonuses</h5>
-                             <div class="grid grid-cols-2 gap-x-2 gap-y-2 items-center">
-                                 <label class="text-gray-500 text-xs col-span-2 italic text-center">-- Vitals & Derived Hidden for Space --</label>
-                             </div>
-                        </div>
                     </div>
-                    
-                    <button onclick="debugUpdateVariables()" class="btn btn-primary w-full mt-4 text-sm py-2">Apply Stats</button>
+
+                    <button type="button" onclick="debugUpdateVariables()" class="btn btn-primary w-full mt-4 text-sm py-2">Apply Stats</button>
                 </div>
 
                 <div class="mt-4 border-t border-gray-700 pt-2">
@@ -695,35 +1374,53 @@
                     <pre id="debug-content" class="bg-gray-950 p-2 rounded whitespace-pre-wrap break-all text-[10px] text-green-500 font-mono border border-gray-800 min-h-[100px]"></pre>
                 </div>
             </div>
-            </div>
+        </div>
     </div>
 
+    <!-- =================================================================== -->
+    <!-- HTML TEMPLATES (Cloned dynamically by battle.js)                    -->
+    <!-- =================================================================== -->
     <template id="template-death">
-         <div class="text-center">
+        <div class="text-center">
             <h1 class="font-medieval text-8xl text-red-700">YOU DIED</h1>
         </div>
     </template>
+
     <template id="template-battle">
         <div class="flex flex-col justify-center items-center">
-            <div id="battle-grid" class="grid gap-1 w-full max-w-sm aspect-square mb-4">
-                </div>
-            <div id="battle-actions" class="grid grid-cols-3 gap-3 justify-items-center w-full max-w-lg">
-                </div>
+            <div id="battle-grid" class="grid gap-1 w-full max-w-sm aspect-square mb-4"></div>
+            <div id="battle-actions" class="grid grid-cols-3 gap-3 justify-items-center w-full max-w-lg"></div>
         </div>
     </template>
 
+    <!-- =================================================================== -->
+    <!-- SCRIPTS (Load Order: Static Data -> Helpers -> Core -> UI & Entry)  -->
+    <!-- =================================================================== -->
+    <!-- Static Data Tables -->
     <script src="game_data.js"></script>
     <script src="player_data.js"></script>
-    <script src="skill_tree.js"></script> <script src="Items.js"></script>
+    <script src="skill_tree.js"></script>
+    <script src="Items.js"></script>
     <script src="recipe_data.js"></script>
     <script src="casino_data.js"></script>
-    
     <script src="dialogue.js"></script>
+
+    <!-- Helpers & Core Engine -->
     <script src="ui_helpers.js"></script>
-    <script src="engine.js"></script>
-    <script src="battle.js"></script>
-    
-    <script src="rendering.js"></script>
+    <script src="engine_world.js"></script>
+    <script src="engine_player.js"></script>
+    <script src="engine_enemies.js"></script>
+    <script src="engine_actions.js"></script>
+    <script src="battle_core.js"></script>
+    <script src="battle_skills.js"></script>
+    <script src="battle_combat.js"></script>
+    <script src="battle_turns.js"></script>
+
+    <!-- UI Rendering, Bootstrap & Casino Logic -->
+    <script src="rendering_core.js"></script>
+    <script src="rendering_skilltree.js"></script>
+    <script src="rendering_world.js"></script>
+    <script src="rendering_house_casino.js"></script>
     <script src="main.js"></script>
     <script src="casino.js"></script>
 </body>
